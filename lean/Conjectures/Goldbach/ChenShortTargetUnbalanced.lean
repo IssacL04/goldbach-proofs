@@ -409,9 +409,17 @@ def ChenSievedTrueRow (Y n q : ℕ) : Prop :=
   q≤Y ∧ q≤n ∧ Nat.mod n 6=4 ∧ chen q ∧ chen (n-q) ∧
     ∀l∈Nat.primesLE (Nat.nthRoot 8192 Y),(¬l∣q ∧ ¬l∣q+2) ∧ (¬l∣(n-q) ∧ ¬l∣(n-q)+2)
 
-theorem chen_two_scale_true_rows_second_moment : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
+/-- The conditions actually used by the four-form upper sieve. -/
+def ChenSievedRow (Y n q : ℕ) : Prop :=
+  q≤Y ∧ q≤n ∧ Nat.mod n 6=4 ∧
+    ∀l∈Nat.primesLE (Nat.nthRoot 8192 Y),(¬l∣q ∧ ¬l∣q+2) ∧ (¬l∣(n-q) ∧ ¬l∣(n-q)+2)
+
+theorem ChenSievedTrueRow.sieved {Y n q : ℕ} (h : ChenSievedTrueRow Y n q) : ChenSievedRow Y n q :=
+  ⟨h.1,h.2.1,h.2.2.1,h.2.2.2.2.2⟩
+
+theorem chen_two_scale_rough_rows_second_moment : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
     ∀ X H : ℕ,Y≤X → X≤H^2 → H≤X → ∀ R : ℕ→Finset ℕ,
-      (∀n∈Icc X (X+H),∀q∈R n,ChenSievedTrueRow Y n q) →
+      (∀n∈Icc X (X+H),∀q∈R n,ChenSievedRow Y n q) →
       (∑n∈Icc X (X+H),(((R n).card:ℝ)*(Real.log (Y:ℝ))^4)^2)≤C*H*(Y:ℝ)^2 := by
   classical
   obtain ⟨C,hC,hcut⟩ := chen_short_fiber_at_power_cutoff
@@ -429,7 +437,7 @@ theorem chen_two_scale_true_rows_second_moment : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y :
     · obtain ⟨r,hr⟩ := hg
       have hsub : R n⊆(range (Y+1)).filter (fun q=>∀p∈Nat.primesLE z,Nat.mod q p∉forbidden n p) := by
         intro q hq
-        obtain ⟨hy,hqn,_,_,_,havoid⟩ := hR n hn q hq
+        obtain ⟨hy,hqn,_,havoid⟩ := hR n hn q hq
         have hh := rough_pair_mem_four_form (by omega : q+(n-q)=n)
           (fun l hl=>(havoid l hl).1) (fun l hl=>(havoid l hl).2)
         exact mem_filter.mpr ⟨mem_range.mpr (by omega),(mem_filter.mp hh).2⟩
@@ -444,15 +452,24 @@ theorem chen_two_scale_true_rows_second_moment : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y :
   have hmo := hT X (hY.trans hYX) H hH hHX
   exact hh.trans ((mul_le_mul_of_nonneg_left hmo (sq_nonneg _)).trans_eq (by ring))
 
-/-- A supplied lower bound for true ordered pairs in a moving target window gives
-a positive proportion of distinct targets, uniformly in the size of the small summand. -/
-theorem chen_two_scale_distinct_of_mass : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
+theorem chen_two_scale_true_rows_second_moment : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
     ∀ X H : ℕ,Y≤X → X≤H^2 → H≤X → ∀ R : ℕ→Finset ℕ,
-      (∀n∈Icc X (X+H),∀q∈R n,ChenSievedTrueRow Y n q) → ∀ c : ℝ,0<c →
+      (∀n∈Icc X (X+H),∀q∈R n,ChenSievedTrueRow Y n q) →
+      (∑n∈Icc X (X+H),(((R n).card:ℝ)*(Real.log (Y:ℝ))^4)^2)≤C*H*(Y:ℝ)^2 := by
+  obtain ⟨C,hC,h⟩ := chen_two_scale_rough_rows_second_moment
+  refine ⟨C,hC,?_⟩
+  filter_upwards [h] with Y hh
+  intro X H hYX hH hHX R hR
+  exact hh X H hYX hH hHX R (fun n hn q hq => (hR n hn q hq).sieved)
+
+/-- A mass bound on arbitrary sifted rows gives a lower bound on the number of nonempty rows. -/
+theorem chen_two_scale_distinct_of_rough_mass : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
+    ∀ X H : ℕ,Y≤X → X≤H^2 → H≤X → ∀ R : ℕ→Finset ℕ,
+      (∀n∈Icc X (X+H),∀q∈R n,ChenSievedRow Y n q) → ∀ c : ℝ,0<c →
       c*(Y:ℝ)*H≤∑n∈Icc X (X+H),((R n).card:ℝ)*(Real.log (Y:ℝ))^4 →
-      c^2/C*(H:ℝ)≤(((Icc X (X+H)).filter (fun n=>Nat.mod n 6=4 ∧ ∃ p q : ℕ,chen p ∧ chen q ∧ p+q=n)).card:ℝ) := by
+      c^2/C*(H:ℝ)≤(((Icc X (X+H)).filter (fun n=>(R n).Nonempty)).card:ℝ) := by
   classical
-  obtain ⟨C,hC,h⟩ := chen_two_scale_true_rows_second_moment
+  obtain ⟨C,hC,h⟩ := chen_two_scale_rough_rows_second_moment
   refine ⟨C,hC,?_⟩
   filter_upwards [h,eventually_ge_atTop (1:ℕ)] with Y h hY
   intro X H hYX hH hHX R hR c hc hmass
@@ -470,57 +487,95 @@ theorem chen_two_scale_distinct_of_mass : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in
     (fun n _ _=>sq_nonneg (F n))).trans (h X H hYX hH hHX R hR)
   have hcs := (sq_sum_le_card_mul_sum_sq (s:=G) (f:=F)).trans (mul_le_mul_of_nonneg_left hsub (Nat.cast_nonneg _))
   have hsq := (pow_le_pow_left₀ (show 0≤c*(Y:ℝ)*H by positivity) hmass 2).trans hcs
-  have hg : G⊆(Icc X (X+H)).filter (fun n=>Nat.mod n 6=4 ∧ ∃ p q : ℕ,chen p ∧ chen q ∧ p+q=n) := by
-    intro n hn
-    obtain ⟨hi,q,hq⟩ := mem_filter.mp hn
-    obtain ⟨_,hqn,h₁,h₂,h₃,_⟩ := hR n hi q hq
-    exact mem_filter.mpr ⟨hi,h₁,q,n-q,h₂,h₃,by omega⟩
   have hHp : 0<H := by
     by_contra! he
     have hh : H=0 := by omega
     rw [hh] at hH
     norm_num at hH
     omega
-  apply le_trans _ (Nat.cast_le (α:=ℝ).mpr (card_le_card hg))
+  change c^2/C*(H:ℝ)≤(G.card:ℝ)
   apply le_of_mul_le_mul_right (a:=C*H*(Y:ℝ)^2) _ (by positivity)
   calc _ = (c*(Y:ℝ)*H)^2 := by field_simp [hC.ne'] <;> ring
        _ ≤ _ := hsq
 
--- Each ordered pair is placed in the fiber of its actual sum.
+/-- A supplied lower bound for true ordered pairs in a moving target window gives
+a positive proportion of distinct targets, uniformly in the size of the small summand. -/
+theorem chen_two_scale_distinct_of_mass : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
+    ∀ X H : ℕ,Y≤X → X≤H^2 → H≤X → ∀ R : ℕ→Finset ℕ,
+      (∀n∈Icc X (X+H),∀q∈R n,ChenSievedTrueRow Y n q) → ∀ c : ℝ,0<c →
+      c*(Y:ℝ)*H≤∑n∈Icc X (X+H),((R n).card:ℝ)*(Real.log (Y:ℝ))^4 →
+      c^2/C*(H:ℝ)≤(((Icc X (X+H)).filter (fun n=>Nat.mod n 6=4 ∧ ∃ p q : ℕ,chen p ∧ chen q ∧ p+q=n)).card:ℝ) := by
+  classical
+  obtain ⟨C,hC,h⟩ := chen_two_scale_distinct_of_rough_mass
+  refine ⟨C,hC,?_⟩
+  filter_upwards [h] with Y hh
+  intro X H hYX hH hHX R hR c hc hmass
+  apply (hh X H hYX hH hHX R (fun n hn q hq => (hR n hn q hq).sieved) c hc hmass).trans
+  apply Nat.cast_le.mpr (card_le_card ?_)
+  intro n hn
+  obtain ⟨hi,q,hq⟩ := mem_filter.mp hn
+  obtain ⟨_,hqn,h₁,h₂,h₃,_⟩ := hR n hi q hq
+  exact mem_filter.mpr ⟨hi,h₁,q,n-q,h₂,h₃,by omega⟩
+
+/-- The small summands of the prescribed ordered pairs whose sum is `n`. -/
+noncomputable def chenTwoScalePairRow (P : Finset ℕ) (Q : ℕ→Finset ℕ) (Y n : ℕ) : Finset ℕ :=
+  (range (Y+1)).filter (fun q=>q≤n ∧ n-q∈P ∧ q∈Q (n-q))
+
+theorem chen_two_scale_pair_row_source {P : Finset ℕ} {Q : ℕ→Finset ℕ} {Y n q : ℕ}
+    (h : q∈chenTwoScalePairRow P Q Y n) : ∃ p∈P, q∈Q p ∧ p+q=n := by
+  obtain ⟨_,hqn,hp,hq⟩ := mem_filter.mp h
+  exact ⟨n-q,hp,hq,Nat.sub_add_cancel hqn⟩
+
+/-- Summing by the target counts every prescribed ordered pair exactly once. -/
+theorem chen_two_scale_pair_rows_count (P : Finset ℕ) (Q : ℕ→Finset ℕ) (Y X H : ℕ)
+    (h : ∀p∈P,∀q∈Q p, p+q∈Icc X (X+H) ∧ q≤Y) :
+    (∑p∈P,(Q p).card) = ∑n∈Icc X (X+H),(chenTwoScalePairRow P Q Y n).card := by
+  classical
+  let T := P.sigma Q
+  let g (t : Σ _ : ℕ, ℕ) := t.1+t.2
+  have he (n : ℕ) : (T.filter (fun t=>g t=n)).card=(chenTwoScalePairRow P Q Y n).card := by
+    apply card_bij (fun t _=>t.2)
+    · rintro ⟨p,q⟩ ht
+      obtain ⟨ht,hs⟩ := mem_filter.mp ht
+      obtain ⟨hp,hq⟩ := mem_sigma.mp ht
+      change p+q=n at hs
+      have hsub : n-q=p := by omega
+      change q∈chenTwoScalePairRow P Q Y n
+      apply mem_filter.mpr
+      exact ⟨mem_range.mpr (Nat.lt_succ_of_le (h p hp q hq).2),by omega,hsub ▸ hp,hsub ▸ hq⟩
+    · rintro ⟨p,q⟩ h₁ ⟨r,s⟩ h₂ hh
+      have e₁ := (mem_filter.mp h₁).2
+      have e₂ := (mem_filter.mp h₂).2
+      change p+q=n at e₁; change r+s=n at e₂; change q=s at hh
+      subst s
+      have : p=r := by omega
+      subst r
+      rfl
+    · intro q hq
+      obtain ⟨p,hp,hq,he⟩ := chen_two_scale_pair_row_source hq
+      exact ⟨⟨p,q⟩,mem_filter.mpr ⟨mem_sigma.mpr ⟨hp,hq⟩,he⟩,rfl⟩
+  have hsum := sum_card_fiberwise_eq_card_filter T (Icc X (X+H)) g
+  have hmap : ∀t∈T, g t∈Icc X (X+H) := by
+    rintro ⟨p,q⟩ ht
+    obtain ⟨hp,hq⟩ := mem_sigma.mp ht
+    exact (h p hp q hq).1
+  rw [filter_eq_self.mpr hmap] at hsum
+  calc
+    (∑p∈P,(Q p).card) = T.card := (card_sigma P Q).symm
+    _ = ∑n∈Icc X (X+H),(T.filter (fun t=>g t=n)).card := hsum.symm
+    _ = _ := sum_congr rfl (fun n _ => he n)
+
 private theorem chen_two_scale_mass_rows (P : Finset ℕ) (Q : ℕ→Finset ℕ) (Y X H : ℕ)
     (h : ∀p∈P,∀q∈Q p,p+q∈Icc X (X+H) ∧ ChenSievedTrueRow Y (p+q) q) :
     ∃ R : ℕ→Finset ℕ,(∀n∈Icc X (X+H),∀q∈R n,ChenSievedTrueRow Y n q) ∧
       (∑p∈P,(Q p).card) ≤ ∑n∈Icc X (X+H),(R n).card := by
-  classical
-  let R (n : ℕ) := (range (Y+1)).filter (fun q=>q≤n ∧ n-q∈P ∧ q∈Q (n-q))
-  let T := (P×ˢrange (Y+1)).filter (fun t=>t.2∈Q t.1)
-  refine ⟨R,?_,?_⟩
+  refine ⟨chenTwoScalePairRow P Q Y,?_,?_⟩
   · intro n _ q hq
-    obtain ⟨_,hqn,hp,hmem⟩ := mem_filter.mp hq
-    have hs := (h (n-q) hp q hmem).2
-    rwa [Nat.sub_add_cancel hqn] at hs
-  · have hrow (p : ℕ) (hp : p∈P) : (Q p).card≤(T.filter (fun t=>t.1=p)).card := by
-      apply card_le_card_of_injOn (fun q : ℕ=>(p,q))
-      · intro q hq
-        exact mem_filter.mpr ⟨mem_filter.mpr ⟨mem_product.mpr ⟨hp,mem_range.mpr (Nat.lt_succ_of_le (h p hp q hq).2.1)⟩,hq⟩,rfl⟩
-      · intro _ _ _ _ he;exact (Prod.mk.inj he).2
-    have hcol (n : ℕ) (_ : n∈Icc X (X+H)) : (T.filter (fun t=>t.1+t.2=n)).card≤(R n).card := by
-      apply card_le_card_of_injOn Prod.snd
-      · intro t ht
-        obtain ⟨hT,hs⟩ := mem_filter.mp ht
-        obtain ⟨hprod,hQ⟩ := mem_filter.mp hT
-        obtain ⟨hp,hq⟩ := mem_product.mp hprod
-        have he : n-t.2=t.1 := by omega
-        exact mem_filter.mpr ⟨hq,by omega,he ▸ hp,he ▸ hQ⟩
-      · rintro ⟨p,q⟩ ht ⟨p',q'⟩ ht' he
-        have h₁ := (mem_filter.mp ht).2
-        have h₂ := (mem_filter.mp ht').2
-        change p+q=n at h₁;change p'+q'=n at h₂
-        change q=q' at he;congr 1 <;> omega
-    have hcol' := sum_card_fiberwise_eq_card_filter T (Icc X (X+H)) (fun t=>t.1+t.2)
-    rw [filter_eq_self.mpr (fun t ht=>(h t.1 (mem_product.mp (mem_filter.mp ht).1).1 t.2 (mem_filter.mp ht).2).1)] at hcol'
-    exact ((sum_le_sum hrow).trans ((sum_card_fiberwise_eq_card_filter T P Prod.fst).le.trans (card_filter_le ..))).trans
-      (hcol'.symm.le.trans (sum_le_sum hcol))
+    obtain ⟨p,hp,hm,he⟩ := chen_two_scale_pair_row_source hq
+    rw [← he]
+    exact (h p hp q hm).2
+  · exact (chen_two_scale_pair_rows_count P Q Y X H (fun p hp q hq =>
+      ⟨(h p hp q hq).1,(h p hp q hq).2.1⟩)).le
 
 theorem chen_two_scale_distinct_of_single_counts : ∃ C : ℝ, 0<C ∧ ∀ᶠ Y : ℕ in atTop,
     ∀ X H : ℕ,Y≤X → X≤H^2 → H≤X → ∀ (P : Finset ℕ) (Q : ℕ→Finset ℕ),
