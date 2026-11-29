@@ -1,5 +1,5 @@
 import Mathlib
-import Conjectures.Goldbach.RoughFifthMass
+import Conjectures.Cuts.Taske724d7d203de1af512de02c5
 import Conjectures.Goldbach.FareyHyperbolaRectangles
 import Conjectures.Goldbach.DeepPrimeMovingDiagonal
 import Conjectures.Goldbach.FareyCubeSqrtDensityRatio
@@ -7515,6 +7515,137 @@ theorem chen_forward_four_factor_floor : ∃ c : ℝ, 0 < c ∧ ∀ᶠ U : ℕ i
   change k/12*(U:ℝ) ≤ (A.card:ℝ)*(Real.log U)^2
   linarith only [hmain,mul_le_mul_of_nonneg_right hdiff (sq_nonneg (Real.log y)),herr,
     mul_le_mul_of_nonneg_left hscale hk.le,mul_le_mul_of_nonneg_left hlogU (Nat.cast_nonneg A.card)]
+
+-- The convolution estimate and triple factor boxes come from the verified
+-- community module Conjectures.Cuts.Taske724d7d203de1af512de02c5.
+-- Switching the sign of the prime shift leaves the principal character term
+-- unchanged. The bound holds simultaneously for every bounded sieve weight.
+private noncomputable def switchedClassMass (f : ℕ → ℝ) (Y q a : ℕ) : ℝ :=
+  ∑ n ∈ (Finset.Icc 1 Y).filter (fun n => Nat.ModEq q n a), f n
+
+theorem chen_switched_sign_distribution (A : ℝ) (hA : 0 < A) (hA' : A ≤ 100) :
+    ∃ C : ℝ, 0 < C ∧ ∀ᶠ x : ℕ in Filter.atTop, ∀ M L U : ℕ, ∀ α : ℕ → ℝ,
+      (∀ m, M < m → α m=0) → (∀ m, |α m| ≤ 1) → (M:ℝ)*(U:ℝ) ≤ (x:ℝ) →
+      (Real.log x)^40 ≤ (M:ℝ) → (Real.log x)^40 ≤ (U:ℝ) → (x:ℝ)^(1/8:ℝ)/2 ≤ (L:ℝ) →
+      (U:ℝ) ≤ (L:ℝ)*(1+(Real.log x)^(-(20:ℝ))) →
+      (U:ℝ) ≤ (x:ℝ)^(1/3:ℝ)*(1+(Real.log x)^(-(20:ℝ))) →
+      let z := Taske724d7d203de1af512de02c5_level x
+      let β := Taske724d7d203de1af512de02c5_primeInd L U
+      let f := Taske724d7d203de1af512de02c5_convSeq α β M U
+      let S := (Finset.Icc 3 z).filter fun d => Nat.Coprime 2 d
+      ∀ w : ℕ → ℝ, (∀ d ∈ S, |w d| ≤ 1) →
+        |∑ d ∈ S, w d*(switchedClassMass f (M*U) d 2-switchedClassMass f (M*U) d (d-2))| ≤
+          C*x*(Real.log x)^(-A) := by
+  classical
+  obtain ⟨K,hK,h⟩ := Taske724d7d203de1af512de02c5_conv_bv A hA hA'
+  refine ⟨2*K,by positivity,?_⟩
+  filter_upwards [h] with x hx
+  intro M L U α hf ha hsize hM hU hL hLU hUX z β f S w hw
+  let B (d : ℕ) := (1/(d.totient:ℝ))*∑ χ ∈ Taske724d7d203de1af512de02c5_nonprincipal d,
+    ‖∑ n ∈ Finset.Icc 1 (M*U), (f n:ℂ)*χ (n:ZMod d)‖
+  have hB (d : ℕ) : 0 ≤ B d := by dsimp [B]; positivity
+  have hsum : ∑ d ∈ Finset.Icc 1 z, B d ≤ K*x*(Real.log x)^(-A) := hx M L U α hf ha hsize hM hU hL hLU hUX
+  have hsub : S ⊆ Finset.Icc 1 z := (Finset.filter_subset _ _).trans (Finset.Icc_subset_Icc_left (by decide))
+  have hpt (d : ℕ) (hd : d∈S) : |w d*(switchedClassMass f (M*U) d 2-switchedClassMass f (M*U) d (d-2))| ≤ 2*B d := by
+    obtain ⟨hi,hcop⟩ := Finset.mem_filter.mp hd
+    have hd3 := (Finset.mem_Icc.mp hi).1
+    have hp : |Taske724d7d203de1af512de02c5_convDelta α β M U d 2| ≤ B d :=
+      Taske724d7d203de1af512de02c5_conv_class_le _ _ _ _ _ _ (by omega) (by omega) hcop
+    have hm : |Taske724d7d203de1af512de02c5_convDelta α β M U d (d-2)| ≤ B d :=
+      Taske724d7d203de1af512de02c5_conv_class_le _ _ _ _ _ _ (by omega) (by omega)
+        ((Nat.coprime_self_sub_left (by omega)).mpr hcop)
+    have he : switchedClassMass f (M*U) d 2-switchedClassMass f (M*U) d (d-2) =
+          Taske724d7d203de1af512de02c5_convDelta α β M U d 2 - Taske724d7d203de1af512de02c5_convDelta α β M U d (d-2) := by
+      unfold Taske724d7d203de1af512de02c5_convDelta switchedClassMass Nat.ModEq
+      dsimp only [f]
+      rw [sub_sub_sub_cancel_right]
+      congr 1
+    rw [abs_mul,he]
+    exact (mul_le_of_le_one_left (abs_nonneg _) (hw d hd)).trans ((abs_sub _ _).trans
+      ((add_le_add hp hm).trans_eq (two_mul _).symm))
+  calc
+    _ ≤ _ := Finset.abs_sum_le_sum_abs _ _
+    _ ≤ ∑ d ∈ S, 2*B d := Finset.sum_le_sum hpt
+    _ ≤ _ := by
+      rw [←Finset.mul_sum]
+      have hs := (Finset.sum_le_sum_of_subset_of_nonneg hsub (fun d _ _ => hB d)).trans hsum
+      linarith only [hs]
+
+open Taske724d7d203de1af512de02c5_chen_triple_switch_aux
+
+-- Apply the sign comparison to every actual factor box used for the switched
+-- triples. Its first variable is the product of the two larger primes.
+theorem chen_switched_triple_boxes : ∃ C : ℝ, 0 < C ∧ ∀ᶠ x : ℕ in Filter.atTop,
+    let S := (Finset.Icc 3 (Taske724d7d203de1af512de02c5_level x)).filter fun d => Nat.Coprime 2 d
+    ∀ w : ℕ → ℕ → ℝ, (∀ j d, d∈S → |w j d| ≤ 1) →
+      (∑ j ∈ Finset.range (TSw_J x), |∑ d ∈ S, w j d *
+        (switchedClassMass (TSw_seq x j) (TSw_M x j*TSw_U x j) d 2 -
+         switchedClassMass (TSw_seq x j) (TSw_M x j*TSw_U x j) d (d-2))|) ≤ C*x*(Real.log x)^(-(39:ℝ)) := by
+  classical
+  obtain ⟨K,hK,hbox⟩ := chen_switched_sign_distribution 60 (by norm_num) (by norm_num)
+  have hlo := (isLittleO_log_rpow_rpow_atTop 40 (by norm_num : 0 < (1/8:ℝ))).bound
+    (show 0 < (1/2:ℝ) by norm_num)
+  have hlog := (Real.tendsto_log_atTop.comp (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (1:ℝ)
+  refine ⟨4*K,by positivity,?_⟩
+  filter_upwards [hbox,TSw_geometry,(tendsto_natCast_atTop_atTop (R:=ℝ)).eventually hlo,hlog,
+    Filter.eventually_ge_atTop (1:ℕ)] with x hb hg hsmall hlog hx
+  intro S w hw
+  have hx₁ : 1 ≤ (x:ℝ) := by exact_mod_cast hx
+  have hxpos : 0 < (x:ℝ) := lt_of_lt_of_le zero_lt_one hx₁
+  change 1 ≤ Real.log (x:ℝ) at hlog
+  have hp : 0 < Real.log (x:ℝ) := lt_of_lt_of_le zero_lt_one hlog
+  have hnon : 0 ≤ K*x*(Real.log x)^(-(60:ℝ)) := by positivity
+  change ‖Real.log (x:ℝ)^(40:ℝ)‖ ≤ 1/2*‖(x:ℝ)^(1/8:ℝ)‖ at hsmall
+  rw [show (40:ℝ)=(40:ℕ) by norm_num,Real.rpow_natCast,Real.norm_eq_abs,Real.norm_eq_abs,
+    abs_of_nonneg (pow_nonneg hp.le 40),abs_of_nonneg (Real.rpow_nonneg hxpos.le _)] at hsmall
+  have hs := Real.one_le_rpow hx₁ (by norm_num : 0 ≤ (1/8:ℝ))
+  have hz : (x:ℝ)^(1/8:ℝ) ≤ (Taske724d7d203de1af512de02c5_z x:ℝ) := Nat.le_ceil _
+  have hz₁ : 1 ≤ Taske724d7d203de1af512de02c5_z x := by exact_mod_cast hs.trans hz
+  have hδ : 0 ≤ TSw_delta x := by unfold TSw_delta; positivity
+  let B (j : ℕ) := |∑ d ∈ S, w j d*(switchedClassMass (TSw_seq x j) (TSw_M x j*TSw_U x j) d 2 -
+      switchedClassMass (TSw_seq x j) (TSw_M x j*TSw_U x j) d (d-2))|
+  have hpt (j : ℕ) : B j ≤ K*x*(Real.log x)^(-(60:ℝ)) := by
+    let L := TSw_L x j
+    let U := TSw_U x j
+    let M := TSw_M x j
+    by_cases hlu : L ≤ U
+    · have hL : (x:ℝ)^(1/8:ℝ) ≤ (L:ℝ) := hz.trans (by exact_mod_cast TSw_L_ge (x:=x) (j:=j))
+      have hU := hL.trans (show (L:ℝ) ≤ (U:ℝ) by exact_mod_cast hlu)
+      have hUpos : 0 < (U:ℝ) := (Real.rpow_pos_of_pos hxpos _).trans_le hU
+      have hr : (U:ℝ) ≤ (x:ℝ)^(1/3:ℝ) := (show (U:ℝ) ≤ (Taske724d7d203de1af512de02c5_root x:ℝ) by exact_mod_cast TSw_U_le_root x j).trans (Nat.floor_le (by positivity))
+      have hprod : (x:ℝ)^(1/8:ℝ)*(U:ℝ) ≤ x := calc
+        _ ≤ (x:ℝ)^(1/8:ℝ)*(x:ℝ)^(1/3:ℝ) := mul_le_mul_of_nonneg_left hr (by positivity)
+        _ = (x:ℝ)^(1/8+1/3:ℝ) := (Real.rpow_add hxpos _ _).symm
+        _ ≤ (x:ℝ)^(1:ℝ) := Real.rpow_le_rpow_of_exponent_le hx₁ (by norm_num)
+        _ = _ := Real.rpow_one _
+      have hMreal : (x:ℝ)^(1/8:ℝ) ≤ (x:ℝ)/U := (le_div_iff₀ hUpos).mpr hprod
+      have hflo : (x:ℝ)/U < (M:ℝ)+1 := Nat.lt_floor_add_one _
+      have hm : (Real.log x)^40 ≤ (M:ℝ) := by linarith only [hsmall,hMreal,hflo,one_le_pow₀ hlog (n:=40)]
+      have hMU : (M:ℝ)*(U:ℝ) ≤ x := (le_div_iff₀ hUpos).mp (Nat.floor_le (by positivity))
+      have hcut (m : ℕ) (hm : M < m) : TSw_alpha x j m=0 := by
+        obtain h|h := TSw_alpha_zero_or_one x j m
+        · exact h
+        · exact (Nat.not_le_of_gt hm (Nat.le_floor (TSw_alpha_spec h).2.2)).elim
+      have hlast : (U:ℝ) ≤ (x:ℝ)^(1/3:ℝ)*(1+(Real.log x)^(-(20:ℝ))) := by
+        exact hr.trans (le_mul_of_one_le_right (by positivity) (le_add_of_nonneg_right (by positivity)))
+      exact hb M L U (TSw_alpha x j) hcut (fun m => by rw [abs_of_nonneg (TSw_alpha_nonneg _ _ _)]; exact TSw_alpha_le_one _ _ _)
+        hMU hm (by linarith only [hsmall,hU,hs]) (by linarith only [hL,hs]) (TSw_U_le_L_mul hδ hz₁) hlast (w j) (hw j)
+    · have hzero (n : ℕ) : TSw_seq x j n=0 := by
+        apply le_antisymm _ (TSw_seq_nonneg _ _ _)
+        by_contra! hh
+        obtain ⟨_,k,_,_,_,_,hk⟩ := TSw_seq_pos_iff hh
+        have ht := TSw_beta_spec hk
+        exact hlu (ht.1.trans ht.2.1)
+      simpa only [B,switchedClassMass,hzero,Finset.sum_const_zero,sub_self,mul_zero,abs_zero] using hnon
+  have hsum := Finset.sum_le_sum (s:=Finset.range (TSw_J x)) (fun j _ => hpt j)
+  simp only [Finset.sum_const,nsmul_eq_mul,Finset.card_range] at hsum
+  have hJ := mul_le_mul_of_nonneg_right hg.1 hnon
+  have hlogs : (Real.log x)^21*(Real.log x)^(-(60:ℝ)) = (Real.log x)^(-(39:ℝ)) := by
+    rw [←Real.rpow_natCast,←Real.rpow_add hp]; norm_num
+  change (∑ j ∈ Finset.range (TSw_J x), B j) ≤ _
+  calc _ ≤ _ := hsum.trans hJ
+       _ = (4*K)*x*((Real.log x)^21*(Real.log x)^(-(60:ℝ))) := by ring
+       _ = _ := by rw [hlogs]
 
 end
 
