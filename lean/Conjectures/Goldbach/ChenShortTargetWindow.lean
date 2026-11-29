@@ -6451,17 +6451,21 @@ private theorem selbergChen_support {N p : ℕ} (hp : ¬chen p) : selbergChen N 
 
 -- On an actual Chen prime the second Mangoldt weight is positive even if its shift
 -- is a prime square or has a small prime factor.
-theorem chen_selberg_floor {N p : ℕ} (hp : chen p) (hN : p+2 ≤ N) :
-    (Real.log 2)^2 ≤ selbergChen N p*(Real.log ((p+2:ℕ):ℝ))^2 := by
+private theorem chen_selberg_rough_floor {N p z : ℕ} (hp : chen p) (hN : p+2 ≤ N) (hz : 0<z)
+    (hr : ∀ a ∈ (p+2).primeFactors, z≤a) :
+    (Real.log (z:ℝ))^2 ≤ selbergChen N p*(Real.log ((p+2:ℕ):ℝ))^2 := by
   let m := p+2
   let L := ArithmeticFunction.vonMangoldt
   have hm : 1 < m := by dsimp [m]; omega
+  have hzr : (0:ℝ)<z := by exact_mod_cast hz
+  have hzlog : 0≤Real.log (z:ℝ) := Real.log_natCast_nonneg _
+  have hfactor {a : ℕ} (ha : a.Prime) (hd : a ∣ m) : Real.log (z:ℝ) ≤ Real.log (a:ℝ) :=
+    Real.log_le_log hzr (by exact_mod_cast hr a (Nat.mem_primeFactors.mpr ⟨ha,hd,by omega⟩))
   have hshape := short_shape hm hp.2
-  have hboth : squarefreeOrPrimeSquare m ∧ (Real.log 2)^2 ≤ secondMangoldt m := by
+  have hboth : squarefreeOrPrimeSquare m ∧ (Real.log (z:ℝ))^2 ≤ secondMangoldt m := by
     rcases hshape with hpr | ⟨a,b,ha,hb,he⟩
     · refine ⟨Or.inl hpr.squarefree,?_⟩
-      have hlog := pow_le_pow_left₀ (Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2))
-        (Real.log_le_log (by norm_num : (0:ℝ) < 2) (by exact_mod_cast hpr.two_le : (2:ℝ) ≤ m)) 2
+      have hlog := pow_le_pow_left₀ hzlog (hfactor hpr (dvd_refl _)) 2
       unfold secondMangoldt
       rw [ArithmeticFunction.vonMangoldt_apply_prime hpr,←sq]
       exact hlog.trans (le_add_of_nonneg_right (Finset.sum_nonneg fun _ _ => mul_nonneg ArithmeticFunction.vonMangoldt_nonneg ArithmeticFunction.vonMangoldt_nonneg))
@@ -6477,18 +6481,24 @@ theorem chen_selberg_floor {N p : ℕ} (hp : chen p) (hN : p+2 ≤ N) :
           show L b=Real.log b from ArithmeticFunction.vonMangoldt_apply_prime hb] at hone
         change _ ≤ L m*Real.log m + _
         rw [sq]
-        exact ((mul_le_mul (Real.log_le_log (by norm_num : (0:ℝ) < 2) (by exact_mod_cast ha.two_le))
-          (Real.log_le_log (by norm_num : (0:ℝ) < 2) (by exact_mod_cast hb.two_le)) (Real.log_nonneg (by norm_num)) (Real.log_natCast_nonneg _)).trans hone).trans
+        exact ((mul_le_mul (hfactor ha (he ▸ dvd_mul_right a b))
+          (hfactor hb (he ▸ dvd_mul_left b a)) hzlog (Real.log_natCast_nonneg _)).trans hone).trans
           (le_add_of_nonneg_left (mul_nonneg ArithmeticFunction.vonMangoldt_nonneg (Real.log_natCast_nonneg _)))
   have h1 : normalizedLambda p=1 := by
     simp [normalizedLambda,ArithmeticFunction.vonMangoldt_apply_prime hp.1,
       (Real.log_pos (by exact_mod_cast hp.1.one_lt : 1 < (p:ℝ))).ne']
   have hlog := Real.log_pos (by exact_mod_cast hm : 1 < (m:ℝ))
-  change (Real.log 2)^2 ≤ selbergChen N p*(Real.log (m:ℝ))^2
+  change (Real.log (z:ℝ))^2 ≤ selbergChen N p*(Real.log (m:ℝ))^2
   rw [selbergChen,ite_eq_left ⟨hN,hboth.1⟩,h1,one_mul]
-  change (Real.log 2)^2 ≤ secondMangoldt m/(Real.log (m:ℝ))^2*(Real.log (m:ℝ))^2
+  change (Real.log (z:ℝ))^2 ≤ secondMangoldt m/(Real.log (m:ℝ))^2*(Real.log (m:ℝ))^2
   rw [div_mul_cancel₀ _ (sq_pos_of_pos hlog).ne']
   exact hboth.2
+
+theorem chen_selberg_floor {N p : ℕ} (hp : chen p) (hN : p+2 ≤ N) :
+    (Real.log 2)^2 ≤ selbergChen N p*(Real.log ((p+2:ℕ):ℝ))^2 := by
+  exact chen_selberg_rough_floor (z:=2) hp hN (by decide)
+    (fun _ h => (Nat.mem_primeFactors.mp h).1.two_le)
+
 private theorem selberg_le_power_errors {N a b : ℕ} (hab : ¬(chen a ∧ chen b)) :
     selbergChen N a*selbergChen N b ≤ powerError N a+powerError N b := by
   have he (p : ℕ) : 0 ≤ powerError N p := by unfold powerError; split <;> norm_num
@@ -9607,6 +9617,441 @@ theorem chen_forward_dyadic_count : ∃ c : ℝ, 0<c ∧ ∀ᶠ x : ℕ in Filte
     have ha' := (mem_filter.mp (mem_filter.mp ha).1).2.2.2
     have hb' := (mem_filter.mp (mem_filter.mp hb).1).2.2.2
     dsimp at he; omega
+
+-- Each rough Chen prime used in the count carries an absolute Selberg weight.
+-- This avoids losing two logarithms in each Fourier factor.
+private theorem dyadic_selberg_weight {x p : ℕ} (hx : 2≤x) (hp : chen p) (hpx : p≤x)
+    (hr : ∀ a ∈ (p+2).primeFactors, Taske724d7d203de1af512de02c5_z x ≤ a) :
+    (1/256:ℝ) ≤ selbergChen (x+2) p := by
+  let z := Taske724d7d203de1af512de02c5_z x
+  have hx0 : (0:ℝ)<x := by exact_mod_cast (by omega : 0<x)
+  have hmp : (0:ℝ)<((p+2:ℕ):ℝ) := by positivity
+  have hroot := Real.log_le_log (Real.rpow_pos_of_pos hx0 (1/8:ℝ))
+    (show (x:ℝ)^(1/8:ℝ)≤(z:ℝ) from Nat.le_ceil _)
+  rw [Real.log_rpow hx0] at hroot
+  have hcut : (0:ℝ)<z := (Real.rpow_pos_of_pos hx0 (1/8:ℝ)).trans_le (Nat.le_ceil _)
+  have hcap : ((p+2:ℕ):ℝ)≤(x:ℝ)^2 := by
+    exact_mod_cast (show p+2≤x^2 by nlinarith only [hpx,Nat.mul_le_mul_right x hx,hx])
+  have hlog := Real.log_le_log hmp hcap
+  rw [Real.log_pow] at hlog
+  change Real.log ((p+2:ℕ):ℝ) ≤ (2:ℝ)*Real.log (x:ℝ) at hlog
+  have hnon : 0≤Real.log ((p+2:ℕ):ℝ) := Real.log_natCast_nonneg _
+  have hcomp := pow_le_pow_left₀ hnon
+    (show Real.log ((p+2:ℕ):ℝ)≤16*Real.log (z:ℝ) by linarith only [hlog,hroot]) 2
+  have h := chen_selberg_rough_floor (z:=z) hp (Nat.add_le_add_right hpx 2)
+    (by exact_mod_cast hcut) hr
+  apply le_of_mul_le_mul_right (a:=(Real.log ((p+2:ℕ):ℝ))^2) _
+    (sq_pos_of_pos (Real.log_pos (by exact_mod_cast (show 1<p+2 by omega))))
+  linarith only [h,hcomp]
+
+theorem chen_dyadic_sixth_harmonics : ∃ c : ℝ, 0<c ∧ ∀ᶠ U : ℕ in Filter.atTop,
+    ∀ (J n : ℕ) [NeZero J], 6∣J → U<J → Nat.mod n 6=4 →
+      let band := (∑ b : ZMod 6, ZMod.stdAddChar (b*(n:ZMod 6)) *
+        ZMod.dft (selbergCycle J U (U+2)) ((J/6*b.val:ℕ):ZMod J)^2)/(J:ℂ)
+      c*(U:ℝ)^2 ≤ (J:ℝ)*band.re*(Real.log (U:ℝ))^4 := by
+  classical
+  obtain ⟨c,hc,h⟩ := chen_forward_dyadic_count
+  refine ⟨6*(c/256)^2,by positivity,?_⟩
+  filter_upwards [h,Filter.eventually_ge_atTop (3:ℕ)] with U hcnt hx
+  intro J n inst h6 hU hn band
+  let T := roughChenPrimes U
+  let f (k : ZMod J) := if k.val≤U then selbergChen (U+2) k.val else 0
+  let w (k : ZMod J) := if (k.val:ZMod 6)=5 then f k else 0
+  have hnon (k : ZMod J) : 0≤w k := by
+    dsimp only [w,f]; split
+    · split <;> simp [(selbergChen_bounds _ _).1]
+    · rfl
+  have hi : Set.InjOn (fun p : ℕ => (p:ZMod J)) (T : Set ℕ) := by
+    intro a ha b hb he
+    have ha' := (mem_Ioc.mp (mem_roughChenPrimes.mp ha).1).2
+    have hb' := (mem_Ioc.mp (mem_roughChenPrimes.mp hb).1).2
+    simpa only [ZMod.val_natCast_of_lt (ha'.trans_lt hU),ZMod.val_natCast_of_lt (hb'.trans_lt hU)]
+      using congrArg ZMod.val he
+  have hpt (p : ℕ) (hp : p∈T) : (1/256:ℝ)≤w (p:ZMod J) := by
+    obtain ⟨hi,hmod,hch,hr⟩ := mem_roughChenPrimes.mp hp
+    have hu := (mem_Ioc.mp hi).2
+    have he : (p:ZMod 6)=5 := by apply ZMod.val_injective 6; rw [ZMod.val_natCast]; exact hmod
+    simpa only [w,f,ZMod.val_natCast_of_lt (hu.trans_lt hU),ite_eq_left he,ite_eq_left hu]
+      using dyadic_selberg_weight (by omega : 2≤U) hch hu hr
+  have hs := sum_le_sum hpt
+  rw [←sum_image (f:=w) hi] at hs
+  have htotal := hs.trans (sum_le_univ_sum_of_nonneg hnon)
+  simp only [sum_const,nsmul_eq_mul] at htotal
+  change (T.card:ℝ)*(1/256)≤residueMass f (5:ZMod 6) at htotal
+  change c*U≤(T.card:ℝ)*(Real.log (U:ℝ))^2 at hcnt
+  have hmain := chen_rational_main h6 U (U+2) n (5:ZMod 6)
+  change (6:ℝ)*residueMass f 5*residueMass f ((n:ZMod 6)-5) ≤ (J:ℝ)*band.re at hmain
+  have hn' : (n:ZMod 6)=4 := by apply ZMod.val_injective 6; rw [ZMod.val_natCast]; exact hn
+  rw [hn',show (4:ZMod 6)-5=5 by decide] at hmain
+  have hmass : (c/256)*(U:ℝ) ≤ residueMass f (5:ZMod 6)*(Real.log (U:ℝ))^2 := by
+    linarith only [hcnt,mul_le_mul_of_nonneg_right htotal (sq_nonneg (Real.log (U:ℝ)))]
+  have hsq := pow_le_pow_left₀ (by positivity : 0≤(c/256)*(U:ℝ)) hmass 2
+  linarith only [hsq,mul_le_mul_of_nonneg_right hmain (show 0≤(Real.log (U:ℝ))^4 by positivity)]
+
+private noncomputable def sixthTerm (J U n : ℕ) [NeZero J] : ℂ :=
+  (∑ b : ZMod 6, ZMod.stdAddChar (b*(n:ZMod 6)) *
+     ZMod.dft (selbergCycle J U (U+2)) ((J/6*b.val:ℕ):ZMod J)^2)/(J:ℂ)
+
+
+private theorem sixthTerm_exact {J : ℕ} [NeZero J] (h6 : 6∣J) (U n : ℕ) :
+    let f := selbergCycle J U (U+2)
+    let idx := fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J)
+    freqPart (univ.image idx) (targetConvolution f f) (n:ZMod J) = sixthTerm J U n := by
+  classical
+  intro f idx
+  let d := J/6
+  have hj : d*6=J := Nat.div_mul_cancel h6
+  have hd : 0<d := by have := NeZero.pos J; omega
+  have hlt (b : ZMod 6) : d*b.val<J := hj ▸ Nat.mul_lt_mul_of_pos_left b.val_lt hd
+  have hinj : Set.InjOn idx ((univ : Finset (ZMod 6)) : Set (ZMod 6)) := by
+    intro b _ c _ h
+    have he := congrArg ZMod.val h
+    change (((d*b.val:ℕ):ZMod J)).val = (((d*c.val:ℕ):ZMod J)).val at he
+    rw [ZMod.val_natCast_of_lt (hlt b),ZMod.val_natCast_of_lt (hlt c)] at he
+    exact ZMod.val_injective 6 (Nat.eq_of_mul_eq_mul_left hd he)
+  have hchar (b : ZMod 6) : ZMod.stdAddChar (idx b*(n:ZMod J)) = ZMod.stdAddChar (b*(n:ZMod 6)) := by
+    have h₁ : idx b*(n:ZMod J) = (((d:ℤ)*b.val*n:ℤ):ZMod J) := by
+      change ((d*b.val:ℕ):ZMod J)*(n:ZMod J) = _
+      push_cast
+      ring
+    have h₂ : b*(n:ZMod 6) = (((b.val:ℤ)*n:ℤ):ZMod 6) := by push_cast; rw [ZMod.natCast_zmod_val]
+    rw [h₁,h₂,ZMod.stdAddChar_coe,ZMod.stdAddChar_coe]
+    congr 1
+    have he : (d:ℂ)*6=J := by exact_mod_cast hj
+    have hj0 : (J:ℂ) ≠ 0 := NeZero.ne _
+    push_cast
+    field_simp [hj0]
+    rw [←he]; ring
+  let F := targetConvolution f f
+  let A := univ.image idx
+  have hsum : (∑ k : ZMod J, ZMod.stdAddChar (k*(n:ZMod J))*
+        (if k∈A then ZMod.dft F k else 0)) =
+      ∑ b : ZMod 6, ZMod.stdAddChar (b*(n:ZMod 6))*ZMod.dft f (idx b)^2 := by
+    simp only [mul_ite,mul_zero,←sum_filter,filter_mem_eq_inter,univ_inter]
+    dsimp only [A]
+    rw [sum_image hinj]
+    apply sum_congr rfl
+    intro b _
+    rw [hchar,target_dft,←sq]
+  change freqPart A F (n:ZMod J) = _
+  rw [freqPart,ZMod.invDFT_apply]
+  simp only [smul_eq_mul,hsum]
+  change (J:ℂ)⁻¹*_ = _/(J:ℂ)
+  rw [div_eq_inv_mul]
+
+private theorem freqPart_union_sub {J : ℕ} [NeZero J] (A B : Finset (ZMod J)) (F : ZMod J → ℂ) :
+    freqPart (A∪B) F - freqPart B F = freqPart (A \ B) F := by
+  classical
+  apply ZMod.dft.injective
+  rw [map_sub]
+  funext k
+  simp only [freqPart,LinearEquiv.apply_symm_apply,Pi.sub_apply,mem_union]
+  by_cases ha : k∈A <;> by_cases hb : k∈B <;> simp [ha,hb]
+
+private theorem sixth_error_small (a : ℝ) (ha : 0<a) : ∀ᶠ U : ℕ in Filter.atTop,
+    ∀ n≤U, ((2*n.sqrt*Nat.log 2 n:ℕ)+(96*((U:ℝ)+1))/(U:ℝ)^(1/16:ℝ))*
+      (Real.log (U:ℝ))^4*(U:ℝ)^(1/64:ℝ) ≤ a*U := by
+  let C := 2/Real.log 2+192
+  have h2 : 0<Real.log 2 := Real.log_pos (by norm_num)
+  have hC : 0<C := by dsimp only [C]; positivity
+  have hgate := ((tendsto_rpow_atTop (by norm_num : 0<(1/64:ℝ))).comp
+    (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (C/a)
+  filter_upwards [hgate,Filter.eventually_ge_atTop (2:ℕ),
+    Taske724d7d203de1af512de02c5_conv_bv_aux_logpow (1/32) 4 (by norm_num),
+    Taske724d7d203de1af512de02c5_conv_bv_aux_logpow (1/8) 1 (by norm_num)] with U hg hu hl4 hl1
+  intro n hn
+  let X : ℝ := U
+  have hx1 : 1≤X := by dsimp only [X]; exact_mod_cast (by omega : 1≤U)
+  have hx : 0<X := zero_lt_one.trans_le hx1
+  change C/a ≤ X^(1/64:ℝ) at hg
+  have hc := (div_le_iff₀ ha).mp hg
+  have hs : (n.sqrt:ℝ) ≤ X^(1/2:ℝ) := calc
+    _ ≤ Real.sqrt (n:ℝ) := Real.nat_sqrt_le_real_sqrt
+    _ ≤ Real.sqrt X := Real.sqrt_le_sqrt (by dsimp only [X]; exact_mod_cast hn)
+    _ = _ := Real.sqrt_eq_rpow _
+  have hln : ((Nat.log 2 n):ℝ) ≤ X^(1/8:ℝ)/Real.log 2 := by
+    apply (le_div_iff₀ h2).mpr
+    have hnlog : 2^(Nat.log 2 n) ≤ U := by
+      by_cases h : n=0
+      · simpa [h] using (show 1≤U by omega)
+      · exact (Nat.pow_log_le_self _ h).trans hn
+    have h := Real.log_le_log (by positivity : 0<(2:ℝ)^(Nat.log 2 n))
+      (show (2:ℝ)^(Nat.log 2 n) ≤ X by dsimp only [X]; exact_mod_cast hnlog)
+    rw [Real.log_pow] at h
+    exact h.trans (by simpa only [Real.rpow_one] using hl1)
+  have htop : ((2*n.sqrt*Nat.log 2 n:ℕ):ℝ) ≤ (2/Real.log 2)*X^(15/16:ℝ) := by
+    push_cast
+    calc _ ≤ 2*X^(1/2:ℝ)*(X^(1/8:ℝ)/Real.log 2) := by gcongr
+         _ = (2/Real.log 2)*X^((1/2:ℝ)+1/8) := by rw [Real.rpow_add hx]; ring
+         _ ≤ _ := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hx1 (by norm_num)) (by positivity)
+  have htail : 96*(X+1)/X^(1/16:ℝ) ≤ 192*X^(15/16:ℝ) := by
+    apply (div_le_iff₀ (Real.rpow_pos_of_pos hx _)).mpr
+    rw [mul_assoc,←Real.rpow_add hx,show (15/16:ℝ)+1/16=1 by norm_num,Real.rpow_one]
+    linarith only [hx1]
+  have hcost : ((2*n.sqrt*Nat.log 2 n:ℕ):ℝ)+96*(X+1)/X^(1/16:ℝ) ≤ C*X^(15/16:ℝ) := by
+    dsimp only [C]; linarith only [htop,htail]
+  have hL : (Real.log X)^4≤X^(1/32:ℝ) := by simpa [X] using hl4
+  calc _ ≤ (C*X^(15/16:ℝ))*X^(1/32:ℝ)*X^(1/64:ℝ) :=
+        mul_le_mul_of_nonneg_right (mul_le_mul hcost hL (by positivity) (by positivity)) (by positivity)
+       _ ≤ (X^(1/64:ℝ)*a)*X^(15/16:ℝ)*X^(1/32:ℝ)*X^(1/64:ℝ) := by gcongr
+       _ = a*U := by
+         calc _ = a*(X^(1/64:ℝ)*X^(15/16:ℝ)*X^(1/32:ℝ)*X^(1/64:ℝ)) := by ring
+              _ = _ := by rw [←Real.rpow_add hx,←Real.rpow_add hx,←Real.rpow_add hx,
+                           show (1/64:ℝ)+15/16+1/32+1/64=1 by norm_num,Real.rpow_one]
+
+-- On all but at most 384 H / U^(1/8) exceptions, the extra bands cancel
+-- the six rational modes to within a fraction U^(-1/64) of their true mass.
+set_option maxHeartbeats 1000000 in
+theorem chen_short_window_spectral_deficit : ∃ T : ℕ, ∀ X H : ℕ,
+    T≤X → 0<H →
+    let U := X+H
+    let J := 96*(U+1)
+    let K := U/H+1
+    letI : NeZero J := ⟨by dsimp only [J]; omega⟩
+    let f := selbergCycle J U (U+2)
+    let keep := univ.image (fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J))
+    ∃ S : Finset (ZMod J), (S.card:ℝ) ≤ (U:ℝ)^(1/4:ℝ) ∧
+      let off := freqPart (S.biUnion (frequencyBand K) \ keep) (targetConvolution f f)
+      let E := (exceptions X H).filter (fun n : ℕ =>
+        (sixthTerm J U n).re < ((sixthTerm J U n).re+(off (n:ZMod J)).re)*(U:ℝ)^(1/64:ℝ))
+      (E.card:ℝ)*(U:ℝ)^(1/8:ℝ) ≤ 384*H := by
+  classical
+  obtain ⟨c,hc,h⟩ := chen_dyadic_sixth_harmonics
+  let a := c/384
+  have ha : 0<a := by dsimp only [a]; positivity
+  obtain ⟨T,hT⟩ := Filter.eventually_atTop.mp ((h.and (sixth_error_small a ha)).and
+    (Filter.eventually_ge_atTop (2:ℕ)))
+  refine ⟨T,?_⟩
+  intro X H hX hH U J K f keep
+  let inst : NeZero J := ⟨by dsimp only [J]; omega⟩
+  obtain ⟨⟨hband,hcost⟩,hU⟩ := hT U (hX.trans (Nat.le_add_right _ _))
+  have hup : (0:ℝ)<U := by exact_mod_cast (by omega : 0<U)
+  let s := (U:ℝ)^(1/16:ℝ)
+  have hs : 0<s := Real.rpow_pos_of_pos hup _
+  obtain ⟨S,hS,ht⟩ := chen_selberg_spectral_window X H hH s hs
+  have h4 : s^4 = (U:ℝ)^(1/4:ℝ) := by dsimp only [s]; rw [←Real.rpow_natCast,←Real.rpow_mul hup.le]; norm_num
+  have h2 : s^2 = (U:ℝ)^(1/8:ℝ) := by dsimp only [s]; rw [←Real.rpow_natCast,←Real.rpow_mul hup.le]; norm_num
+  refine ⟨S,hS.trans_eq h4,?_⟩
+  intro off E
+  let P := freqPart (S.biUnion (frequencyBand K) ∪ keep) (targetConvolution f f)
+  let B := (exceptions X H).filter (fun n : ℕ => (2*n.sqrt*Nat.log 2 n:ℕ)+(J:ℝ)/s < ‖P (n:ZMod J)‖)
+  have hb : (B.card:ℝ)*s^2 ≤ 384*H := ht
+  have hJ : (J:ℝ) ≤ 192*(U:ℝ) := by
+    dsimp only [J]; push_cast
+    have h' : (1:ℝ)≤U := by exact_mod_cast (by omega : 1≤U)
+    linarith
+  have h6 : 6∣J := by exact ⟨16*(U+1),by dsimp only [J]; ring⟩
+  have hsub : E ⊆ B := by
+    intro n hn
+    obtain ⟨hex,hdef⟩ := mem_filter.mp hn
+    obtain ⟨hi,hmod,_⟩ := mem_filter.mp hex
+    have hnu := (mem_Icc.mp hi).2
+    have hbase := hband J n h6 (by dsimp only [J]; omega) hmod
+    let L := (Real.log (U:ℝ))^4
+    change c*U^2≤(J:ℝ)*(sixthTerm J U n).re*L at hbase
+    have hpos : 0 ≤ (sixthTerm J U n).re*L := by
+      by_contra! hneg
+      have hjp : (0:ℝ)<J := by exact_mod_cast (NeZero.pos J)
+      have hh := mul_neg_of_pos_of_neg hjp hneg
+      rw [←mul_assoc] at hh
+      exact hh.not_ge ((mul_nonneg hc.le (sq_nonneg (U:ℝ))).trans hbase)
+    have hlarge : 2*a*U ≤ (sixthTerm J U n).re*L := by
+      have hu := mul_le_mul_of_nonneg_right hJ hpos
+      apply le_of_mul_le_mul_left (a:=(192:ℝ)*U) _ (by positivity)
+      dsimp only [a]
+      linarith only [hbase,hu]
+    apply mem_filter.mpr
+    refine ⟨hex,?_⟩
+    by_contra! hbound
+    have herr := hcost n hnu
+    change ((2*n.sqrt*Nat.log 2 n:ℕ)+(96*((U:ℝ)+1))/s)*L*(U:ℝ)^(1/64:ℝ) ≤ a*U at herr
+    have hj : (J:ℝ)=96*((U:ℝ)+1) := by dsimp only [J]; push_cast; rfl
+    have hoff : P (n:ZMod J)-sixthTerm J U n=off (n:ZMod J) := by
+      rw [←sixthTerm_exact h6 U n]
+      exact congrFun (freqPart_union_sub (S.biUnion (frequencyBand K)) keep (targetConvolution f f)) (n:ZMod J)
+    change (sixthTerm J U n).re < ((sixthTerm J U n).re+(off (n:ZMod J)).re)*(U:ℝ)^(1/64:ℝ) at hdef
+    have hclean (r t : ℝ) : r+(t-r)=t := by ring
+    rw [←hoff,Complex.sub_re,hclean] at hdef
+    have hLpos : 0<L := by dsimp only [L]; exact pow_pos (Real.log_pos (by exact_mod_cast (show 1<U by omega))) _
+    have hv := mul_le_mul_of_nonneg_right ((Complex.re_le_norm _).trans hbound)
+      (show 0≤L*(U:ℝ)^(1/64:ℝ) by positivity)
+    rw [hj] at hv
+    linarith only [mul_lt_mul_of_pos_right hdef hLpos,hlarge,hv,herr,mul_pos ha hup]
+  rw [←h2]
+  exact (mul_le_mul_of_nonneg_right (by exact_mod_cast card_le_card hsub) (sq_nonneg s)).trans hb
+
+-- Ordered pairs of actual Chen primes from the same dyadic interval.
+noncomputable def dyadicChenPairs (x n : ℕ) : Finset (ℕ × ℕ) :=
+  ((roughChenPrimes x) ×ˢ (roughChenPrimes x)).filter (fun t => t.1+t.2=n)
+
+private theorem chen_pair_mass (x : ℕ) :
+    (roughChenPrimes x).card^2 = ∑ n ∈ Icc x (2*x), (dyadicChenPairs x n).card := by
+  have hh : Set.MapsTo (fun t : ℕ × ℕ => t.1+t.2)
+      (((roughChenPrimes x) ×ˢ (roughChenPrimes x) : Finset (ℕ × ℕ)) : Set (ℕ × ℕ)) (Icc x (2*x)) := by
+    rintro ⟨p,q⟩ ht
+    obtain ⟨hp,hq⟩ := mem_product.mp ht
+    have hpi := mem_Ioc.mp (mem_roughChenPrimes.mp hp).1
+    have hqi := mem_Ioc.mp (mem_roughChenPrimes.mp hq).1
+    apply mem_Icc.mpr; dsimp only; omega
+  simpa only [dyadicChenPairs,card_product,sq] using card_eq_sum_card_fiberwise hh
+
+private theorem chen_pair_cap (x n : ℕ) : (dyadicChenPairs x n).card ≤ (roughChenPrimes x).card := by
+  apply card_le_card_of_injOn Prod.fst
+  · intro t ht
+    exact (mem_product.mp (mem_filter.mp ht).1).1
+  · rintro ⟨a,b⟩ hab ⟨a',b'⟩ hab' h
+    have hh := (mem_filter.mp hab).2
+    have hh' := (mem_filter.mp hab').2
+    dsimp only at h hh hh'
+    exact Prod.ext h (by omega)
+
+-- At least half the single-prime count is attained by distinct targets
+-- that each admit a positive proportion of the mean number of ordered pairs.
+private theorem dyadic_rich_targets (x : ℕ) (hx : 1≤x) :
+    let D : ℝ := (roughChenPrimes x).card
+    let rich := (Icc x (2*x)).filter (fun n => D^2/(4*x) ≤ ((dyadicChenPairs x n).card:ℝ))
+    D ≤ 2*(rich.card:ℝ) := by
+  classical
+  intro D rich
+  let I := Icc x (2*x)
+  let F (n : ℕ) : ℝ := (dyadicChenPairs x n).card
+  let t := D^2/(4*(x:ℝ))
+  have hD : 0≤D := Nat.cast_nonneg _
+  have ht : 0≤t := by dsimp only [t]; positivity
+  have hx0 : (0:ℝ)<x := by exact_mod_cast (by omega : 0<x)
+  have hmass : D^2=∑ n ∈ I,F n := by dsimp only [D,I,F]; exact_mod_cast chen_pair_mass x
+  have hcap (n : ℕ) : F n ≤ D := by dsimp only [D,F]; exact_mod_cast chen_pair_cap x n
+  have htop : (I.card:ℝ)≤2*x := by
+    exact_mod_cast (show I.card≤2*x by dsimp only [I]; rw [Nat.card_Icc]; omega)
+  have hb (n : ℕ) (hn : n ∈ I) : F n ≤ (if t≤F n then D else 0)+t := by
+    split_ifs with h
+    · exact (hcap n).trans (le_add_of_nonneg_right ht)
+    · simpa using (le_of_not_ge h)
+  have hsum := Finset.sum_le_sum hb
+  rw [sum_add_distrib,←sum_filter,sum_const,sum_const,nsmul_eq_mul,nsmul_eq_mul] at hsum
+  change (∑ n ∈ I, F n) ≤ rich.card*D+(I.card:ℝ)*t at hsum
+  have he : 2*(x:ℝ)*t = D^2/2 := by dsimp only [t]; field_simp [hx0.ne']; ring
+  have hfin := hmass.le.trans (hsum.trans (add_le_add le_rfl (mul_le_mul_of_nonneg_right htop ht)))
+  rw [he] at hfin
+  by_cases hp : 0<D
+  · apply le_of_mul_le_mul_right (a:=D) _ hp
+    linarith only [hfin]
+  · linarith only [hD,le_of_not_gt hp,Nat.cast_nonneg rich.card (α:=ℝ)]
+
+-- The disjoint windows partition the rich targets, including the last
+-- window if its right edge lies beyond 2x.
+theorem chen_rich_windows (x H : ℕ) (hH : 0<H) (hHx : H≤x) :
+    let D : ℝ := (roughChenPrimes x).card
+    let rich := (Icc x (2*x)).filter (fun n => D^2/(4*x) ≤ ((dyadicChenPairs x n).card:ℝ))
+    let windows := (range (x/H+1)).filter (fun j =>
+      D*H/(8*x) ≤ ((rich.filter (fun n => x+j*H ≤ n ∧ n < x+(j+1)*H)).card:ℝ))
+    D ≤ 4*(windows.card:ℝ)*H := by
+  classical
+  intro D rich windows
+  let W := range (x/H+1)
+  let t := D*(H:ℝ)/(8*(x:ℝ))
+  let F (j : ℕ) := (rich.filter (fun n => x+j*H≤n ∧ n<x+(j+1)*H)).card
+  have hx := hH.trans_le hHx
+  have hhr : (0:ℝ)<H := by exact_mod_cast hH
+  have hxr : (0:ℝ)<x := by exact_mod_cast hx
+  have hD : 0≤D := Nat.cast_nonneg _
+  have ht : 0≤t := by dsimp only [t]; positivity
+  have hRich : D ≤ 2*(rich.card:ℝ) := dyadic_rich_targets x hx
+  let b (n : ℕ) := (n-x)/H
+  have hmap : Set.MapsTo b (rich:Set ℕ) (W:Set ℕ) := by
+    intro n hn
+    have hi := mem_Icc.mp (mem_filter.mp hn).1
+    exact mem_range.mpr (Nat.lt_succ_of_le (Nat.div_le_div_right (by omega : n-x≤x)))
+  have hmass : rich.card = ∑ j ∈ W, F j := by
+    apply (card_eq_sum_card_fiberwise hmap).trans
+    apply sum_congr rfl
+    intro j _
+    apply congrArg card
+    ext n
+    simp only [mem_filter]
+    refine and_congr_right fun hn => ?_
+    have hi := mem_Icc.mp (mem_filter.mp hn).1
+    dsimp only [b]
+    have hlow := Nat.le_div_iff_mul_le hH (x:=j) (y:=n-x)
+    have hhigh := Nat.div_lt_iff_lt_mul hH (x:=n-x) (y:=j+1)
+    rw [Nat.add_mul,Nat.one_mul] at hhigh ⊢
+    omega
+  have hcap (j : ℕ) : F j ≤ H := by
+    have hh : rich.filter (fun n => x+j*H≤n ∧ n<x+(j+1)*H) ⊆ Ico (x+j*H) (x+(j+1)*H) :=
+      fun n hn => mem_Ico.mpr (mem_filter.mp hn).2
+    have h := card_le_card hh
+    have he : (Ico (x+j*H) (x+(j+1)*H)).card=H := by rw [Nat.card_Ico,Nat.add_mul,Nat.one_mul]; omega
+    exact h.trans_eq he
+  have hb (j : ℕ) (_ : j∈W) : (F j:ℝ) ≤ (if t≤(F j:ℝ) then (H:ℝ) else 0)+t := by
+    split_ifs with h
+    · exact (show (F j:ℝ)≤H by exact_mod_cast hcap j).trans (le_add_of_nonneg_right ht)
+    · simpa using le_of_not_ge h
+  have hs := sum_le_sum hb
+  rw [sum_add_distrib,←sum_filter,sum_const,sum_const,nsmul_eq_mul,nsmul_eq_mul] at hs
+  have hsm : (rich.card:ℝ)=∑ j ∈ W,(F j:ℝ) := by exact_mod_cast hmass
+  change (∑ j ∈ W,(F j:ℝ)) ≤ windows.card*H+(W.card:ℝ)*t at hs
+  have hWH : W.card*H≤2*x := by
+    dsimp only [W]; rw [card_range,Nat.add_mul,Nat.one_mul]
+    have := Nat.div_mul_le_self x H
+    omega
+  have htail : (W.card:ℝ)*t≤D/4 := by
+    have h' : (W.card:ℝ)*H≤2*x := by exact_mod_cast hWH
+    dsimp only [t]
+    field_simp [hxr.ne']
+    nlinarith only [mul_le_mul_of_nonneg_right h' hD]
+  linarith only [hRich,hsm,hs,htail]
+
+theorem chen_pair_sound {x n : ℕ} (h : 0<(dyadicChenPairs x n).card) :
+    Nat.mod n 6 = 4 ∧ ∃ p q : ℕ, chen p ∧ chen q ∧ p+q=n := by
+  obtain ⟨⟨p,q⟩,hpq⟩ := card_pos.mp h
+  obtain ⟨ht,he⟩ := mem_filter.mp hpq
+  obtain ⟨hp,hq⟩ := mem_product.mp ht
+  obtain ⟨_,hp5,hcp,_⟩ := mem_roughChenPrimes.mp hp
+  obtain ⟨_,hq5,hcq,_⟩ := mem_roughChenPrimes.mp hq
+  change p+q=n at he
+  refine ⟨?_,p,q,hcp,hcq,he⟩
+  change n%6=4
+  rw [←he,Nat.add_mod,show p%6=5 from hp5,show q%6=5 from hq5]
+
+-- This holds for every window length. It quantifies the number of distinct
+-- windows which are forced by the dyadic prime-count lower bound alone.
+theorem chen_many_rich_windows : ∃ c : ℝ, 0<c ∧ ∀ᶠ x : ℕ in Filter.atTop,
+    ∀ H : ℕ, 0<H → H≤x →
+      let L := Real.log (x:ℝ)
+      let rich := (Icc x (2*x)).filter (fun n => c^2*x/(4*L^4) ≤ ((dyadicChenPairs x n).card:ℝ))
+      let windows := (range (x/H+1)).filter (fun j =>
+        c*H/(8*L^2) ≤ ((rich.filter (fun n => x+j*H≤n ∧ n<x+(j+1)*H)).card:ℝ))
+      c*x ≤ 4*(windows.card:ℝ)*H*L^2 := by
+  classical
+  obtain ⟨c,hc,hcnt⟩ := chen_forward_dyadic_count
+  refine ⟨c,hc,?_⟩
+  filter_upwards [hcnt,Filter.eventually_ge_atTop (3:ℕ)] with x hcnt hx
+  intro H hH hHx L rich windows
+  let D : ℝ := (roughChenPrimes x).card
+  let R := (Icc x (2*x)).filter (fun n => D^2/(4*x) ≤ ((dyadicChenPairs x n).card:ℝ))
+  let W := (range (x/H+1)).filter (fun j =>
+    D*H/(8*x) ≤ ((R.filter (fun n => x+j*H≤n ∧ n<x+(j+1)*H)).card:ℝ))
+  have hL : 0<L := Real.log_pos (by exact_mod_cast (show 1<x by omega))
+  have hx' : (0:ℝ)<x := by exact_mod_cast (by omega : 0<x)
+  have hH' : (0:ℝ)<H := by exact_mod_cast hH
+  change c*x≤D*L^2 at hcnt
+  have hfloor := (div_le_iff₀ (sq_pos_of_pos hL)).mpr hcnt
+  have hRt : c^2*x/(4*L^4) ≤ D^2/(4*x) := by
+    calc c^2*x/(4*L^4) = (c*x/L^2)^2/(4*x) := by field_simp [hL.ne',hx'.ne']
+         _ ≤ _ := div_le_div_of_nonneg_right (pow_le_pow_left₀ (by positivity) hfloor 2) (by positivity)
+  have hWt : c*H/(8*L^2) ≤ D*H/(8*x) := by
+    calc c*H/(8*L^2) = (c*x/L^2)*H/(8*x) := by field_simp [hL.ne',hx'.ne']
+         _ ≤ _ := div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hfloor hH'.le) (by positivity)
+  have hsub : R ⊆ rich := fun n hn => mem_filter.mpr ⟨(mem_filter.mp hn).1,hRt.trans (mem_filter.mp hn).2⟩
+  have hWsub : W ⊆ windows := by
+    intro j hj
+    obtain ⟨hi,hb⟩ := mem_filter.mp hj
+    apply mem_filter.mpr
+    refine ⟨hi,hWt.trans (hb.trans ?_)⟩
+    exact_mod_cast card_le_card (filter_subset_filter _ hsub)
+  have hW : D≤4*(W.card:ℝ)*H := chen_rich_windows x H hH hHx
+  exact hcnt.trans (mul_le_mul_of_nonneg_right
+    (hW.trans (by gcongr)) (sq_nonneg L))
 
 end
 
