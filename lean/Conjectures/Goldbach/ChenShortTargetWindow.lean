@@ -2830,6 +2830,26 @@ private theorem excess_le_triples (k : ℕ) : k-2 ≤ k.choose 3 := by
 private def smallTriples (z y : ℕ) : Finset (Finset ℕ) :=
   ((Nat.primesLE y).filter (fun p => z<p ∧ p<y)).powersetCard 3
 
+private theorem small_divisor_choices (m z y j : ℕ) (hz : z < m.minFac) :
+    (smallPrimeCount y m).choose j ≤
+      ((((Nat.primesLE y).filter (fun p => z<p ∧ p<y)).powersetCard j).filter
+        (fun U => (∏ d ∈ U, d) ∣ m)).card := by
+  classical
+  let S := m.primeFactors.filter (fun d => d<y)
+  have hsub : S.powersetCard j ⊆ (((Nat.primesLE y).filter (fun p => z<p ∧ p<y)).powersetCard j).filter (fun T => (∏ d ∈ T, d) ∣ m) := by
+    intro T hT
+    obtain ⟨hTS,hthree⟩ := Finset.mem_powersetCard.mp hT
+    have hpr (d : ℕ) (hd : d ∈ T) : d ∈ m.primeFactors := (Finset.mem_filter.mp (hTS hd)).1
+    have hnum : (∏ d ∈ T, d) ∣ m := (Finset.prod_dvd_prod_of_subset T m.primeFactors id (fun d hd => hpr d hd)).trans m.prod_primeFactors_dvd
+    refine Finset.mem_filter.mpr ⟨Finset.mem_powersetCard.mpr ⟨?_,hthree⟩,hnum⟩
+    intro d hd
+    have hp := (Nat.mem_primeFactors.mp (hpr d hd)).1
+    have hdy := (Finset.mem_filter.mp (hTS hd)).2
+    have hdz := hz.trans_le (Nat.minFac_le_of_dvd hp.two_le (Nat.dvd_of_mem_primeFactors (hpr d hd)))
+    exact Finset.mem_filter.mpr ⟨Nat.mem_primesLE.mpr ⟨hdy.le,hp⟩,hdz,hdy⟩
+  change S.card.choose j ≤ _
+  simpa only [Finset.card_powersetCard] using Finset.card_le_card hsub
+
 private theorem negative_triple_witnesses (N z y p : ℕ) :
     2*max 0 (-(shiftedChenWeight N z y p)) ≤
       ∑ T ∈ smallTriples z y, (if p+2 ≤ N ∧ (∏ d ∈ T, d) ∣ p+2 then (1:ℝ) else 0) := by
@@ -2837,21 +2857,9 @@ private theorem negative_triple_witnesses (N z y p : ℕ) :
   rw [shifted_negative_mass]
   split <;> rename_i h
   · let m := p+2
-    have hm : 0 < m := by dsimp [m]; omega
-    let S := m.primeFactors.filter (fun d => d<y)
-    have hsub : S.powersetCard 3 ⊆ (smallTriples z y).filter (fun T => m ≤ N ∧ (∏ d ∈ T, d) ∣ m) := by
-      intro T hT
-      obtain ⟨hTS,hthree⟩ := Finset.mem_powersetCard.mp hT
-      have hpr (d : ℕ) (hd : d ∈ T) : d ∈ m.primeFactors := (Finset.mem_filter.mp (hTS hd)).1
-      have hnum : (∏ d ∈ T, d) ∣ m := (Finset.prod_dvd_prod_of_subset T m.primeFactors id (fun d hd => hpr d hd)).trans m.prod_primeFactors_dvd
-      refine Finset.mem_filter.mpr ⟨Finset.mem_powersetCard.mpr ⟨?_,hthree⟩,h.1,hnum⟩
-      intro d hd
-      have hp := (Nat.mem_primeFactors.mp (hpr d hd)).1
-      have hdy := (Finset.mem_filter.mp (hTS hd)).2
-      have hdz := h.2.trans_le (Nat.minFac_le_of_dvd hp.two_le (Nat.dvd_of_mem_primeFactors (hpr d hd)))
-      exact Finset.mem_filter.mpr ⟨Nat.mem_primesLE.mpr ⟨hdy.le,hp⟩,hdz,hdy⟩
-    have hb := (excess_le_triples S.card).trans ((Finset.card_powersetCard 3 S) ▸ Finset.card_le_card hsub)
+    have hb := (excess_le_triples (smallPrimeCount y m)).trans (small_divisor_choices m z y 3 h.2)
     rw [Finset.sum_boole]
+    simp only [smallTriples,h.1,true_and]
     exact_mod_cast hb
   · exact Finset.sum_nonneg fun _ _ => by split <;> norm_num
 
@@ -3237,15 +3245,16 @@ private theorem sifted_cofactor_count (n w d K : ℕ) (hn : Nat.mod n 6=4) (hw :
   exact pairSieveDensity_nonneg n w
 
 -- Fixed-target third moment with the same four Euler factors as the lower-bound sieve.
-theorem chen_negative_sifted_pair (n N z y w K : ℕ) (hn : Nat.mod n 6=4) (hw : 2≤w) (hwz : w≤z) :
+private theorem chen_negative_sifted_moment (n N z y w K j : ℕ)
+    (hcomb : ∀ k : ℕ, 6*(k-2) ≤ j.factorial*k.choose j) (hn : Nat.mod n 6=4) (hw : 2≤w) (hwz : w≤z) :
     let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
     let V := pairSieveDensity n w*Real.exp (brunLoss K)
     let W := w^(8*(K+2))
     12*(∑ a ∈ siftedResidues n w, negativeChen N z y a) ≤
-      ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*(P.powersetCard 3).card*(V+(W:ℝ)^2) := by
+      ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^j+(j.factorial:ℝ)*(P.powersetCard j).card*(V+(W:ℝ)^2) := by
   classical
   let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
-  let T := P.powersetCard 3
+  let T := P.powersetCard j
   let I := siftedResidues n w
   let D := fun u : Finset ℕ => ∏ p ∈ u, p
   let V := pairSieveDensity n w*Real.exp (brunLoss K)
@@ -3267,28 +3276,48 @@ theorem chen_negative_sifted_pair (n N z y w K : ℕ) (hn : Nat.mod n 6=4) (hw :
       change p=d at eq
       omega
     exact (sifted_cofactor_count n w (D u) K hn hw hp hmiss).trans_eq (by dsimp only [V,W]; ring)
-  have hpoint (a : ℕ) : 2*negativeChen N z y a ≤ ∑ u ∈ T, (if D u ∣ a+2 then (1:ℝ) else 0) := by
+  have hpoint (a : ℕ) : 12*negativeChen N z y a ≤ (j.factorial:ℝ)*
+      ∑ u ∈ T, (if D u ∣ a+2 then (1:ℝ) else 0) := by
     have he : negativeChen N z y a ≤ max 0 (-(shiftedChenWeight N z y a)) := by
       unfold negativeChen
       rw [←mul_neg,←mul_zero (normalizedLambda a),←mul_max_of_nonneg _ _ (normalizedLambda_bounds a).1,mul_zero]
       exact mul_le_of_le_one_left (le_max_left 0 _) (normalizedLambda_bounds a).2
-    refine ((mul_le_mul_of_nonneg_left he (by norm_num : (0:ℝ)≤2)).trans (negative_triple_witnesses N z y a)).trans ?_
-    apply Finset.sum_le_sum; intro u _
-    change (if a+2≤N ∧ D u ∣ a+2 then (1:ℝ) else 0) ≤ if D u ∣ a+2 then 1 else 0
-    by_cases h₁ : a+2≤N <;> by_cases h₂ : D u ∣ a+2 <;> simp [h₁,h₂]
+    have hneg := shifted_negative_mass N z y a
+    rw [Finset.sum_boole]
+    by_cases h : a+2 ≤ N ∧ z < (a+2).minFac
+    · simp only [h.1,h.2,and_self,↓reduceIte] at hneg
+      have hc := (hcomb (smallPrimeCount y (a+2))).trans (Nat.mul_le_mul_left j.factorial
+        (small_divisor_choices (a+2) z y j h.2))
+      have hR : 6*(((smallPrimeCount y (a+2))-2:ℕ):ℝ) ≤ (j.factorial:ℝ)*((T.filter (fun u => D u ∣ a+2)).card:ℝ) := by exact_mod_cast hc
+      linarith only [he,hneg,hR]
+    · simp only [h,↓reduceIte] at hneg
+      linarith only [he,hneg,show (0:ℝ)≤(j.factorial:ℝ)*((T.filter (fun u => D u ∣ a+2)).card:ℝ) by positivity]
   have hc := Finset.sum_le_sum (s := I) (fun a _ => hpoint a)
-  rw [←Finset.mul_sum,Finset.sum_comm] at hc
+  simp only [←Finset.mul_sum] at hc
+  rw [Finset.sum_comm] at hc
   simp only [Finset.sum_boole] at hc
   have hu := Finset.sum_le_sum hfreq
   rw [Finset.sum_add_distrib,←Finset.mul_sum,Finset.sum_const,nsmul_eq_mul] at hu
-  have he : (∑ u ∈ T, (D u:ℝ)⁻¹) = ErdosStraus.RoughEstimates.elementary P (fun p => (p:ℝ)⁻¹) 3 := by
+  have he : (∑ u ∈ T, (D u:ℝ)⁻¹) = ErdosStraus.RoughEstimates.elementary P (fun p => (p:ℝ)⁻¹) j := by
     apply Finset.sum_congr rfl; intro u _; simp [D,Finset.prod_inv_distrib]
   rw [he] at hu
-  have hs := ErdosStraus.RoughEstimates.elementary_le_sum_pow_div_factorial P (fun p => (p:ℝ)⁻¹) (fun _ _ => by positivity) 3
-  norm_num at hs
-  have hm := mul_le_mul_of_nonneg_left hs (show 0≤((n+2:ℕ):ℝ)*V by positivity)
-  change 12*(∑ a ∈ I, negativeChen N z y a) ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*T.card*_
-  linarith only [hc,hu,hm]
+  have hs := ErdosStraus.RoughEstimates.elementary_le_sum_pow_div_factorial P (fun p => (p:ℝ)⁻¹) (fun _ _ => by positivity) j
+  have hs' := (le_div_iff₀ (show (0:ℝ) < j.factorial by exact_mod_cast Nat.factorial_pos j)).mp hs
+  have hm := mul_le_mul_of_nonneg_left hs' (show 0≤((n+2:ℕ):ℝ)*V by positivity)
+  have hu' := mul_le_mul_of_nonneg_left hu (show (0:ℝ)≤j.factorial by positivity)
+  change 12*(∑ a ∈ I, negativeChen N z y a) ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^j+(j.factorial:ℝ)*T.card*_
+  linarith only [hc,hu',hm]
+
+theorem chen_negative_sifted_pair (n N z y w K : ℕ) (hn : Nat.mod n 6=4) (hw : 2≤w) (hwz : w≤z) :
+    let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
+    let V := pairSieveDensity n w*Real.exp (brunLoss K)
+    let W := w^(8*(K+2))
+    12*(∑ a ∈ siftedResidues n w, negativeChen N z y a) ≤
+      ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*(P.powersetCard 3).card*(V+(W:ℝ)^2) := by
+  have hc (k : ℕ) : 6*(k-2) ≤ (3:ℕ).factorial*k.choose 3 := by
+    simpa only [show (3:ℕ).factorial=6 by decide] using Nat.mul_le_mul_left 6 (excess_le_triples k)
+  simpa only [show (3:ℕ).factorial=6 by decide,Nat.cast_ofNat] using
+    chen_negative_sifted_moment n N z y w K 3 hc hn hw hwz
 
 -- Mertens' estimate on the actual range z < p < z squared.
 private theorem square_band_small : ∃ Z : ℕ, ∀ z ≥ Z,
@@ -3343,8 +3372,19 @@ private theorem exp_le_two_of_half {v : ℝ} (h₀ : 0≤v) (h : v≤1/2) : Real
 
 -- With polynomial cutoffs the signed losses on the four-class candidates fit
 -- a fixed fraction of the actual fixed-target sieve density, uniformly in n.
-theorem chen_negative_pair_budget : ∃ Z : ℕ, ∀ z ≥ Z, ∀ w n N : ℕ, 4 ≤ w → w ≤ z →
-    Nat.mod n 6=4 → z^6*w^3260 ≤ n →
+private theorem excess_pair_factorial (k : ℕ) : 6*(k-2) ≤ (2:ℕ).factorial*k.choose 2 := by
+  suffices h : 3*(k-2) ≤ k.choose 2 by
+    rw [show (2:ℕ).factorial=2 by decide]; omega
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [show (k+1).choose 2 = k+k.choose 2 by rw [Nat.choose_succ_succ,Nat.choose_one_right]]
+    by_cases hk : 3≤k
+    · omega
+    · interval_cases k <;> decide
+
+theorem chen_negative_pair_budget_two : ∃ Z : ℕ, ∀ z ≥ Z, ∀ w n N : ℕ, 4 ≤ w → w ≤ z →
+    Nat.mod n 6=4 → z^4*w^3260 ≤ n →
     4*(∑ a ∈ siftedResidues n w, negativeChen N z (z^2) a) ≤ ((n+2:ℕ):ℝ)*pairSieveDensity n w := by
   obtain ⟨Z,hZ⟩ := square_band_small
   refine ⟨Z,?_⟩
@@ -3386,32 +3426,42 @@ theorem chen_negative_pair_budget : ∃ Z : ℕ, ∀ z ≥ Z, ∀ w n N : ℕ, 4
       obtain ⟨le,pr⟩ := Nat.mem_primesLE.mp (Finset.mem_filter.mp hp).1
       exact Finset.mem_Icc.mpr ⟨pr.pos,le⟩
     exact (Finset.card_le_card hs).trans (by simp [Nat.card_Icc])
-  have hcardT : (P.powersetCard 3).card ≤ z^6 := by
+  have hcardT : (P.powersetCard 2).card ≤ z^4 := by
     rw [Finset.card_powersetCard]
-    exact (Nat.choose_le_pow ..).trans ((Nat.pow_le_pow_left hcardP 3).trans_eq (by ring))
+    exact (Nat.choose_le_pow ..).trans ((Nat.pow_le_pow_left hcardP 2).trans_eq (by ring))
   have hwbig : (1125000000:ℝ) ≤ (w:ℝ)^24 := by
     exact (show (1125000000:ℝ) ≤ 4^24 by norm_num).trans (pow_le_pow_left₀ (by norm_num) hw' 24)
-  have herr : 18*(z:ℝ)^6*(w:ℝ)^3232 ≤ ((n+2:ℕ):ℝ)*E := by
-    have hl := mul_le_mul_of_nonneg_left heconst (show 0≤18*(z:ℝ)^6*(w:ℝ)^3232 by positivity)
-    have hg := mul_le_mul_of_nonneg_right hwbig (show 0≤(z:ℝ)^6*(w:ℝ)^3236*E by positivity)
-    have hn' : (z:ℝ)^6*(w:ℝ)^3260 ≤ ((n+2:ℕ):ℝ) := by exact_mod_cast hscale.trans (Nat.le_add_right n 2)
+  have herr : 18*(z:ℝ)^4*(w:ℝ)^3232 ≤ ((n+2:ℕ):ℝ)*E := by
+    have hl := mul_le_mul_of_nonneg_left heconst (show 0≤18*(z:ℝ)^4*(w:ℝ)^3232 by positivity)
+    have hg := mul_le_mul_of_nonneg_right hwbig (show 0≤(z:ℝ)^4*(w:ℝ)^3236*E by positivity)
+    have hn' : (z:ℝ)^4*(w:ℝ)^3260 ≤ ((n+2:ℕ):ℝ) := by exact_mod_cast hscale.trans (Nat.le_add_right n 2)
     have hm := mul_le_mul_of_nonneg_right hn' hE
     linarith only [hl,hg,hm]
-  have hh := chen_negative_sifted_pair n N z (z^2) w 200 hn (by omega) hwz
+  have hh := chen_negative_sifted_moment n N z (z^2) w 200 2 excess_pair_factorial hn (by omega) hwz
   let S := ∑ a ∈ siftedResidues n w, negativeChen N z (z^2) a
-  change 12*S ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3 + 6*(P.powersetCard 3).card*(V+(W:ℝ)^2) at hh
-  have hR : (∑ p ∈ P, (p:ℝ)⁻¹)^3 ≤ 1 := by
-    simpa using pow_le_pow_left₀ (Finset.sum_nonneg (fun _ _ => inv_nonneg.mpr (Nat.cast_nonneg _))) (hZ z hz) 3
+  simp only [show (2:ℕ).factorial=2 by decide,Nat.cast_ofNat] at hh
+  change 12*S ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^2 + 2*(P.powersetCard 2).card*(V+(W:ℝ)^2) at hh
+  have hR : (∑ p ∈ P, (p:ℝ)⁻¹)^2 ≤ 1 := by
+    simpa using pow_le_pow_left₀ (Finset.sum_nonneg (fun _ _ => inv_nonneg.mpr (Nat.cast_nonneg _))) (hZ z hz) 2
   have hvnn : 0≤V := mul_nonneg hE (Real.exp_pos _).le
   have hmain := mul_le_of_le_one_right (mul_nonneg (Nat.cast_nonneg (n+2)) hvnn) hR
   have hV2 := mul_le_mul_of_nonneg_left hV (Nat.cast_nonneg (n+2))
   have hW : (W:ℝ)^2=(w:ℝ)^3232 := by dsimp [W]; push_cast; rw [←pow_mul]
   have hwp : (1:ℝ) ≤ (w:ℝ)^3232 := one_le_pow₀ (by linarith only [hw'])
   have hvw : V+(W:ℝ)^2 ≤ 3*(w:ℝ)^3232 := by rw [hW]; linarith only [hV,hEU,hwp]
-  have hTC : ((P.powersetCard 3).card:ℝ) ≤ (z:ℝ)^6 := by exact_mod_cast hcardT
-  have hprod := mul_le_mul hTC hvw (by positivity : (0:ℝ)≤ V+(W:ℝ)^2) (by positivity : (0:ℝ)≤(z:ℝ)^6)
+  have hTC : ((P.powersetCard 2).card:ℝ) ≤ (z:ℝ)^4 := by exact_mod_cast hcardT
+  have hprod := mul_le_mul hTC hvw (by positivity : (0:ℝ)≤ V+(W:ℝ)^2) (by positivity : (0:ℝ)≤(z:ℝ)^4)
   change 4*S ≤ ((n+2:ℕ):ℝ)*E
-  linarith only [hh,hmain,hV2,hprod,herr]
+  linarith only [hh,hmain,hV2,hprod,herr,mul_nonneg (Nat.cast_nonneg (n+2)) hE]
+
+theorem chen_negative_pair_budget : ∃ Z : ℕ, ∀ z ≥ Z, ∀ w n N : ℕ, 4 ≤ w → w ≤ z →
+    Nat.mod n 6=4 → z^6*w^3260 ≤ n →
+    4*(∑ a ∈ siftedResidues n w, negativeChen N z (z^2) a) ≤ ((n+2:ℕ):ℝ)*pairSieveDensity n w := by
+  obtain ⟨Z,hZ⟩ := chen_negative_pair_budget_two
+  refine ⟨Z,?_⟩
+  intro z hz w n N hw hwz hn hscale
+  exact hZ z hz w n N hw hwz hn (le_trans (Nat.mul_le_mul_right _
+    (Nat.pow_le_pow_right (by omega : 0 < z) (by decide : 4≤6))) hscale)
 
 -- The coefficients may include the signed shifted sieve or a second summand.
 theorem mangoldt_replacement_in_box (A B N t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B)
@@ -5991,6 +6041,116 @@ theorem chen_joint_period_prime_correction (A M N z y p : ℕ) (hp : p.Prime) (h
     rw [Complex.ofReal_inv]
     have hlog : ((Real.log (p:ℝ):ℝ):ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hl.ne'
     field_simp [hlog]
+
+-- One pair of cutoffs serves the entire target window, including its shortest admissible length.
+-- The switched term vanishes and the two-divisor bound still controls the true negative weight.
+theorem chen_fifth_root_window : ∃ X₀ : ℕ, ∀ X ≥ X₀, ∀ H : ℕ, X ≤ H^2 → H ≤ X →
+    ∃ z w : ℕ, 4 ≤ w ∧ w ≤ z ∧ 2*X+2 < (w+1)^32600 ∧ z^2*w^4 ≤ H ∧ 64*w^10 ≤ H ∧
+    (∀ A p : ℕ, p.Prime → z^2 < p → p+2 ≤ 2*X+2 → z < (p+2).minFac →
+      (Real.log (p:ℝ):ℂ)*periodChen A (z^2) (2*X+2) z (z^2) p =
+        (Real.log (A:ℝ):ℂ)*(shiftedChenWeight (2*X+2) z (z^2) p:ℂ)) ∧
+    (∀ p : ℕ, shiftedChenWeight (2*X+2) z (z^2) p =
+      if p+2 ≤ 2*X+2 ∧ z < (p+2).minFac then 1-(smallPrimeCount (z^2) (p+2):ℝ)/2 else 0) ∧
+    ∀ n ∈ exceptions X H,
+      4*(∑ a ∈ siftedResidues n w, negativeChen (2*X+2) z (z^2) a) ≤ ((n+2:ℕ):ℝ)*pairSieveDensity n w ∧
+      ∀ (A : ℕ) (c : ℝ), A+H ≤ n → 0 ≤ c →
+      let M := sieveModel w c
+      let e (p : ℕ) := (if p+2 ≤ 2*X+2 ∧ z < (p+2).minFac then
+        normalizedLambda p*(1-(smallPrimeCount (z^2) (p+2):ℝ)/2) else 0)-M p
+      c^2*(((H+1:ℕ):ℝ)/(400000*(1+4*Real.log w)^4)) - (1+c)*(340*(H/w):ℕ) ≤
+        -(boxMix n A H e chenIndicator + boxMix n A H M e) := by
+  classical
+  obtain ⟨Z,hZ⟩ := chen_negative_pair_budget_two
+  let T := max Z (4^6520)
+  refine ⟨T^5,?_⟩
+  intro X hX H hH hHX
+  let u := Nat.nthRoot 5 (2*X+2)
+  let w := Nat.nthRoot 6520 u
+  let z := u+1
+  have huT : T ≤ u := (Nat.le_nthRoot_iff (by decide : 5≠0)).mpr (hX.trans (by omega))
+  have hw : 4 ≤ w := (Nat.le_nthRoot_iff (by decide : 6520≠0)).mpr ((le_max_right Z _).trans huT)
+  have hu5 : u^5 ≤ 2*X+2 := Nat.pow_nthRoot_le (.inl (by decide))
+  have hN : 2*X+2 < z^5 := Nat.lt_pow_nthRoot_add_one (by decide) _
+  have hw6 := Nat.pow_nthRoot_le (n:=6520) (a:=u) (.inl (by decide : (6520:ℕ)≠0))
+  change w^6520 ≤ u at hw6
+  have hpow {k : ℕ} (hk : k ≤ 6520) : w^k ≤ u := (Nat.pow_le_pow_right (by omega : 0 < w) hk).trans hw6
+  have hwu : w ≤ u := by simpa only [pow_one] using hpow (by decide : 1 ≤ 6520)
+  have hu : 4 ≤ u := hw.trans hwu
+  have hZz : Z ≤ z := (le_max_left Z _).trans (huT.trans (Nat.le_succ _))
+  have h64 : 64 ≤ w^3260 := calc
+    64 = 4^3 := by decide
+    _ ≤ w^3 := Nat.pow_le_pow_left hw _
+    _ ≤ w^3260 := Nat.pow_le_pow_right (by omega) (by decide)
+  have h64w : 64*w^3260 ≤ u := (Nat.mul_le_mul_right _ h64).trans
+    ((show w^3260*w^3260=w^6520 by rw [←pow_add]).le.trans hw6)
+  have h16 : z^4 ≤ 16*u^4 := (Nat.pow_le_pow_left (show z ≤ 2*u by dsimp [z]; omega) 4).trans_eq (by ring)
+  have hs : z^4*w^3260 ≤ X := by
+    have hp := Nat.mul_le_mul_right (w^3260) h16
+    have hq := Nat.mul_le_mul_left (u^4) h64w
+    have h4 : 4*(z^4*w^3260) ≤ u^5 := by nlinarith only [hp,hq]
+    have hXp : 1 ≤ X := by nlinarith [hu5,show 4^5 ≤ u^5 from Nat.pow_le_pow_left hu 5]
+    omega
+  have hu2 : u^2 ≤ X := by
+    have h4 : 4*u^2 ≤ u^5 := calc
+      _ ≤ u^3*u^2 := Nat.mul_le_mul_right _ (hu.trans (by simpa only [pow_one] using Nat.pow_le_pow_right (by omega : 0 < u) (by decide : 1≤3)))
+      _ = _ := by ring
+    have hXp : 1 ≤ X := by nlinarith [hu5,show 4^5 ≤ u^5 from Nat.pow_le_pow_left hu 5]
+    omega
+  have huH : u ≤ H := by_contra fun h => (not_lt_of_ge (hu2.trans hH)) (Nat.pow_lt_pow_left (by omega : H < u) (by decide))
+  have hwz : w ≤ z := hwu.trans (Nat.le_succ _)
+  have hz : 1 ≤ z := by dsimp [z]; omega
+  have hcut : 2*X+2 < (z+1)*(z^2)^2 := hN.trans_le (by nlinarith only [Nat.zero_le (z^4)])
+  have h1 : 2*X+2 < (z+1)*(z^2)^3 := hcut.trans_le (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by positivity : 0 < z^2) (by decide)))
+  have h2 : 2*X+2 < (z+1)^11 := hN.trans_le ((Nat.pow_le_pow_left (Nat.le_succ z) 5).trans (Nat.pow_le_pow_right (by omega) (by decide)))
+  have hL : 2*X+2 < (w+1)^32600 := by
+    have h := Nat.lt_pow_nthRoot_add_one (by decide : 6520≠0) u
+    change u < (w+1)^6520 at h
+    have h' := Nat.pow_le_pow_left (show z ≤ (w+1)^6520 from h) 5
+    exact hN.trans_le (by simpa only [←pow_mul] using h')
+  have hweight (p : ℕ) : shiftedChenWeight (2*X+2) z (z^2) p =
+      if p+2 ≤ 2*X+2 ∧ z < (p+2).minFac then 1-(smallPrimeCount (z^2) (p+2):ℝ)/2 else 0 := by
+    by_cases h : p+2 ≤ 2*X+2 ∧ z < (p+2).minFac
+    · have hzero : triplePenalty (z^2) (p+2).primeFactorsList=0 := by
+        by_contra hne
+        exact (not_lt_of_ge ((switched_size (by omega : 0 < p+2) h.2 hne).trans h.1)) hcut
+      simp [shiftedChenWeight,h,hzero]
+    · simp only [shiftedChenWeight,h,↓reduceIte]
+  have hperiod : z^2*w^4 ≤ H := by
+    have hs' := (Nat.mul_le_mul_left (z^4) (Nat.pow_le_pow_right (by omega : 0<w) (by decide : 8≤3260))).trans hs
+    have hsq : (z^2*w^4)^2 ≤ H^2 := by
+      rw [show (z^2*w^4)^2=z^4*w^8 by ring]; exact hs'.trans hH
+    exact by_contra fun h => (not_lt_of_ge hsq) (Nat.pow_lt_pow_left (by omega) (by decide))
+  have hwidth : 64*w^10 ≤ H := calc
+    _ ≤ w^3*w^10 := Nat.mul_le_mul_right _ (by simpa using (Nat.pow_le_pow_left hw 3))
+    _ = w^13 := by ring
+    _ ≤ H := (hpow (by decide : 13≤6520)).trans huH
+  have hprime (A p : ℕ) (hp : p.Prime) (hpM : z^2 < p) (hpN : p+2 ≤ 2*X+2) (hr : z < (p+2).minFac) :
+      (Real.log (p:ℝ):ℂ)*periodChen A (z^2) (2*X+2) z (z^2) p =
+        (Real.log (A:ℝ):ℂ)*(shiftedChenWeight (2*X+2) z (z^2) p:ℂ) := by
+    have hm : z^2 < (z+1)*(z^2)^2 := by
+      have hs₀ : 0 < (z^2)^2 := by positivity
+      calc
+        z^2 ≤ (z^2)^2 := by simpa only [pow_one] using Nat.pow_le_pow_right (show 0 < z^2 by positivity) (by decide : 1≤2)
+        _ < (z+1)*(z^2)^2 := by nlinarith only [Nat.mul_pos (show 0 < z by omega) hs₀]
+    have h := chen_joint_period_at_prime A (z^2) (2*X+2) z (z^2) p hp hpM (one_le_pow₀ hz) hpN hr le_rfl hm
+    have hzero : triplePenalty (z^2) (p+2).primeFactorsList=0 := by
+      by_contra hn
+      exact (not_lt_of_ge ((switched_size (by omega : 0 < p+2) hr hn).trans hpN)) hcut
+    simp only [hzero,Nat.cast_zero,add_zero] at h
+    linear_combination h / 2
+  refine ⟨z,w,hw,hwz,hL,hperiod,hwidth,hprime,hweight,?_⟩
+  intro n hn
+  obtain ⟨hnI,hn6,_⟩ := Finset.mem_filter.mp hn
+  have hnX := (Finset.mem_Icc.mp hnI).1
+  refine ⟨hZ z hZz w n (2*X+2) hw hwz hn6 (hs.trans hnX),?_⟩
+  intro A c hA hc M e
+  have he (p : ℕ) : normalizedLambda p*shiftedChenWeight (2*X+2) z (z^2) p-M p = e p := by
+    rw [hweight]; dsimp only [e]; split <;> simp
+  have hb := exception_mangoldt_box_deficit X H n A H (2*X+2) z (z^2) w w c hn hA hw
+    ((hpow (by decide : 4000≤6520)).trans (huH.trans (Nat.le_succ _))) hc (by omega) hwz
+    ((hpow (by decide : 4≤6520)).trans huH) (by nlinarith only [hH,hu2,show 4^2 ≤ u^2 from Nat.pow_le_pow_left hu 2]) h1 h2
+  change _ ≤ -(boxMix n A H (fun p => normalizedLambda p*shiftedChenWeight (2*X+2) z (z^2) p-M p) chenIndicator + boxMix n A H M (fun p => normalizedLambda p*shiftedChenWeight (2*X+2) z (z^2) p-M p)) at hb
+  simpa only [he] using hb
 
 end
 
