@@ -8024,6 +8024,225 @@ theorem chen_forward_triple_upper (ε : ℝ) (hε : 0<ε) :
   rw [←mul_assoc] at hfinal
   linarith only [hx,herr.trans (hcomp.trans hfinal)]
 
+
+open Finset Filter OAI.LargePrimeGaps GoldbachRoughFifth
+
+-- A single prime residue may be chosen separately for every modulus. Both
+-- endpoints may move in the same dyadic range; the bound is at ambient scale.
+theorem chen_prime_progressions_between (A : ℝ) (hA : 0<A) :
+    ∃ C : ℝ, 0<C ∧ ∀ᶠ x : ℕ in atTop, ∀ l u D : ℕ,
+      x+2 ≤ 4*l → l≤u → u≤x+2 → l+4≤x+2 → (D:ℝ)≤((l+4:ℕ):ℝ)^(999/2000:ℝ) →
+      ∀ (G : Finset ℕ) (a : ℕ → ℕ), G ⊆ Icc 1 D → (∀ d∈G, (a d).Coprime d) →
+      (∑ d ∈ G, |bvAPMass bvPrimeWeight l u d (a d)-((u:ℝ)-l)/d.totient|) ≤
+        C*((x+2:ℕ):ℝ)*(Real.log ((x+2:ℕ):ℝ))^(-A) := by
+  classical
+  obtain ⟨M,hM,hBV⟩ := roughFifthBVSubHalf (4999/10000) A (by norm_num) hA
+  have hg := ((tendsto_rpow_atTop (by norm_num : 0 < (4/10000:ℝ))).comp
+    (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop ((2:ℝ)^(999/2000:ℝ))
+  obtain ⟨T,hT⟩ := eventually_atTop.mp (((tendsto_natCast_atTop_atTop (R:=ℝ)).eventually hBV).and hg)
+  refine ⟨2*M*2^A+1,by positivity,?_⟩
+  filter_upwards [eventually_ge_atTop (4*T+20),Taske724d7d203de1af512de02c5_chen_A1_lower_aux_pp_cost A hA]
+    with x hx hcost
+  intro l u D hlo hlu huN hlN hD G a hG hcop
+  let N := x+2
+  let E (y d : ℕ) := |bvAPMass ArithmeticFunction.vonMangoldt 0 y d (a d)-(y:ℝ)/d.totient|
+  have hN : 1<N := by dsimp [N]; omega
+  have hlog : 0<Real.log (N:ℝ) := Real.log_pos (by exact_mod_cast hN)
+  have hend (y : ℕ) (hly : l≤y) (hyN : y≤N) :
+      (∑ d ∈ G, E y d) ≤ M*N*(2^A*(Real.log (N:ℝ))^(-A)) := by
+    have hyT : T≤y := by omega
+    have hy4 : 4≤y := by omega
+    have hNy : N≤4*y := by dsimp [N]; omega
+    obtain ⟨hbv,hscale⟩ := hT y hyT
+    change (2:ℝ)^(999/2000:ℝ) ≤ (y:ℝ)^(4/10000:ℝ) at hscale
+    have hDy : (D:ℝ)≤(y:ℝ)^(4999/10000:ℝ) := calc
+      _ ≤ _ := hD
+      _ ≤ (2*(y:ℝ))^(999/2000:ℝ) := Real.rpow_le_rpow (by positivity)
+        (by exact_mod_cast (by omega : l+4≤2*y)) (by norm_num)
+      _ = (2:ℝ)^(999/2000:ℝ)*(y:ℝ)^(999/2000:ℝ) := Real.mul_rpow (by norm_num) (by positivity)
+      _ ≤ (y:ℝ)^(4/10000:ℝ)*(y:ℝ)^(999/2000:ℝ) := mul_le_mul_of_nonneg_right hscale (by positivity)
+      _ = _ := by rw [←Real.rpow_add (by exact_mod_cast (by omega : 0<y))]; norm_num
+    have hsub : G ⊆ Icc 1 ⌊(y:ℝ)^(4999/10000:ℝ)⌋₊ := hG.trans (Icc_subset_Icc_right (Nat.le_floor hDy))
+    have he (d : ℕ) (hd : d∈G) : E y d ≤ (endpointError y d:ℝ) := by
+      have hdpos := (mem_Icc.mp (hG hd)).1
+      have hc : ((a d)%d).Coprime d := by
+        have hh := hcop d hd
+        unfold Nat.Coprime at *
+        rwa [←Nat.gcd_rec,Nat.gcd_comm]
+      exact endpointClassError_le y (Nat.mod_lt _ hdpos) hc
+    have hf := (sum_le_sum he).trans (sum_le_sum_of_subset_of_nonneg hsub (fun d _ _ => (endpointError y d).coe_nonneg))
+    apply (hf.trans hbv).trans
+    exact mul_le_mul (mul_le_mul_of_nonneg_left (by exact_mod_cast hyN) hM.le)
+      (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_log_compare hy4 hNy hN A hA)
+      (Real.rpow_nonneg (Real.log_nonneg (by exact_mod_cast (by omega : 1≤y))) _) (by positivity)
+  have hDN := hD.trans (Real.rpow_le_rpow (by positivity)
+    (show ((l+4:ℕ):ℝ)≤(N:ℝ) by exact_mod_cast hlN) (by norm_num))
+  have hcard : G.card ≤ D := (card_le_card hG).trans_eq (by simp [Nat.card_Icc])
+  have hpp := (mul_le_mul_of_nonneg_right (show (G.card:ℝ)≤D by exact_mod_cast hcard)
+    (sub_nonneg.mpr (Chebyshev.theta_le_psi (N:ℝ)))).trans (hcost D hDN)
+  have hs := sum_le_sum (s:=G) (fun d _ => bvAPMass_prime_error_from_prefix hlu huN d (a d) (fun y => (y:ℝ)/d.totient))
+  simp only [sum_add_distrib,sum_const,nsmul_eq_mul,←sub_div] at hs
+  refine hs.trans ((add_le_add (add_le_add (hend u hlu huN) (hend l le_rfl (hlu.trans huN))) hpp).trans_eq ?_)
+  change _ = (2*M*2^A+1)*(N:ℝ)*(Real.log (N:ℝ))^(-A)
+  rw [Real.rpow_neg hlog.le]
+  ring
+
+open Taske724d7d203de1af512de02c5_chen_triple_switch_aux
+open MathlibNt.SieveTheory.LinearSieve MathlibNt.SieveTheory.SwitchingPrinciple
+
+private noncomputable abbrev roughLevel := Taske724d7d203de1af512de02c5_chen_A1_lower_aux_D
+private noncomputable abbrev roughProduct (x : ℕ) :=
+  Taske724d7d203de1af512de02c5_chen_A1_lower_aux_oddProd (Taske724d7d203de1af512de02c5_z x)
+
+private noncomputable def forwardRoughSieve (x : ℕ) : BoundingSieve :=
+  { Taske724d7d203de1af512de02c5_chen_A1_lower_aux_sieve x with
+    support := ((Ioc (x/2-2) (x-2)).filter Nat.Prime).image (fun p => p+2)
+    weights := fun n => Real.log ((n-2:ℕ):ℝ)
+    weights_nonneg := fun _ => Real.log_natCast_nonneg _ }
+
+private noncomputable def forwardRough (x : ℕ) :=
+  (Ioc (x/2) x).filter fun n => (n-2).Prime ∧ ∀ q∈n.primeFactors, Taske724d7d203de1af512de02c5_z x ≤ q
+
+private theorem forwardRough_count (x : ℕ) (hx : 12≤x) :
+    (forwardRoughSieve x).siftedSum ≤ (forwardRough x).card*Real.log (x:ℝ) := by
+  classical
+  let S := forwardRoughSieve x
+  let T := S.support.filter (fun n => Nat.Coprime (roughProduct x) n)
+  have hsub : T ⊆ forwardRough x := by
+    intro n hn
+    obtain ⟨hs,hc⟩ := mem_filter.mp hn
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp hs
+    obtain ⟨hi,hprime⟩ := mem_filter.mp hp
+    obtain ⟨hl,hu⟩ := mem_Ioc.mp hi
+    refine mem_filter.mpr ⟨mem_Ioc.mpr ⟨by omega,by omega⟩,by simpa using hprime,?_⟩
+    intro q hq
+    obtain ⟨hqp,hdiv,_⟩ := Nat.mem_primeFactors.mp hq
+    by_contra! hlt
+    have hpodd := Nat.odd_iff.mp (hprime.odd_of_ne_two (by omega))
+    have h3 : 3≤q := by
+      by_contra! hh
+      have : q=2 := by have := hqp.two_le; omega
+      subst q
+      have := Nat.dvd_iff_mod_eq_zero.mp hdiv
+      omega
+    have hin : q∈Taske724d7d203de1af512de02c5_chen_A1_lower_aux_oddPrimes (Taske724d7d203de1af512de02c5_z x) :=
+      mem_filter.mpr ⟨mem_Icc.mpr ⟨h3,by omega⟩,hqp⟩
+    rw [←Taske724d7d203de1af512de02c5_chen_A1_lower_aux_oddProd_factors] at hin
+    exact hqp.not_dvd_one (hc ▸ Nat.dvd_gcd (Nat.dvd_of_mem_primeFactors hin) hdiv)
+  have he : S.siftedSum = ∑ n ∈ T, Real.log ((n-2:ℕ):ℝ) := by
+    unfold T
+    rw [sum_filter]
+    rfl
+  change S.siftedSum ≤ _
+  rw [he]
+  calc _ ≤ ∑ _n ∈ T, Real.log (x:ℝ) := by
+         apply sum_le_sum
+         intro n hn
+         have hh := mem_filter.mp (hsub hn)
+         have hI := mem_Ioc.mp hh.1
+         exact Real.log_le_log (by exact_mod_cast hh.2.1.pos) (by exact_mod_cast (by omega : n-2≤x))
+       _ = (T.card:ℝ)*Real.log x := by simp [sum_const,nsmul_eq_mul]
+       _ ≤ _ := mul_le_mul_of_nonneg_right (by exact_mod_cast card_le_card hsub) (Real.log_natCast_nonneg _)
+
+private theorem forwardRough_rem {x d : ℕ} (hx : 12≤x) (hd : d∣roughProduct x) (hdpos : 0<d) :
+    (forwardRoughSieve x).rem d =
+      bvAPMass bvPrimeWeight (x/2-2) (x-2) d (d-2) - (((x-2:ℕ):ℝ)-((x/2-2:ℕ):ℝ))/d.totient := by
+  classical
+  have hcop := (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_oddProd_coprime_two
+    (Taske724d7d203de1af512de02c5_z x)).coprime_dvd_right hd
+  have hi (q : ℕ) : d∣q+2 ↔ q%d=(d-2)%d := by
+    by_cases h : d=1
+    · subst d; simp [Nat.mod_one]
+    · exact TSw_shift_mod (by have := Nat.coprime_two_left.mp hcop; have := Nat.odd_iff.mp this; omega)
+  have hm : (forwardRoughSieve x).multSum d = bvAPMass bvPrimeWeight (x/2-2) (x-2) d (d-2) := by
+    unfold BoundingSieve.multSum bvAPMass
+    simp only [forwardRoughSieve]
+    rw [sum_image (fun _ _ _ _ h => Nat.add_right_cancel h),sum_filter,sum_filter]
+    refine sum_congr rfl fun q _ => ?_
+    simp only [←hi q]
+    by_cases hq : q.Prime <;> by_cases h : d∣q+2 <;> simp [bvPrimeWeight,hq,h]
+  have he : (forwardRoughSieve x).totalMass = (((x-2:ℕ):ℝ)-((x/2-2:ℕ):ℝ)) := by
+    change ((x+2:ℕ):ℝ)-((x/2+2:ℕ):ℝ)=_
+    rw [Nat.cast_sub (by omega),Nat.cast_sub (by omega)]
+    push_cast
+    ring
+  rw [BoundingSieve.rem,hm,he]
+  change _ - ((d.totient:ℝ))⁻¹ * _ = _
+  ring
+
+-- The forward A1 count keeps the Chen lower-sieve coefficient, including
+-- the exact dyadic range used for the switched triple estimate.
+theorem chen_forward_rough_eighth_count (ε : ℝ) (hε : 0<ε) (hεa : ε<Taske724d7d203de1af512de02c5_a1) :
+    ∃ C : ℝ, 0<C ∧ ∀ᶠ x : ℕ in atTop,
+      (Taske724d7d203de1af512de02c5_a1-ε) * ((x:ℝ)/2) *
+        Taske724d7d203de1af512de02c5_V (Taske724d7d203de1af512de02c5_z x) -
+        C*((x+2:ℕ):ℝ)*(Real.log ((x+2:ℕ):ℝ))^(-(3:ℝ)) ≤
+          ((forwardRough x).card:ℝ)*Real.log (x:ℝ) := by
+  classical
+  obtain ⟨C,hC,hbv⟩ := chen_prime_progressions_between 3 (by norm_num)
+  obtain ⟨K,hK,hlocal⟩ := Taske724d7d203de1af512de02c5_chen_A1_lower_aux_local
+  obtain ⟨D₀,hm⟩ := Taske724d7d203de1af512de02c5_chen_A1_lower_aux_density K hK ε hε
+  have hzinf : Tendsto Taske724d7d203de1af512de02c5_z atTop atTop :=
+    tendsto_nat_ceil_atTop.comp ((tendsto_rpow_atTop (by norm_num : 0<(1/8:ℝ))).comp (tendsto_natCast_atTop_atTop (R:=ℝ)))
+  refine ⟨C,hC,?_⟩
+  filter_upwards [hbv,Taske724d7d203de1af512de02c5_chen_A1_lower_aux_D_le_rpow,
+    hzinf.eventually_ge_atTop D₀,eventually_ge_atTop (1000:ℕ)] with x hb hD hz0 hx
+  let S := forwardRoughSieve x
+  let S₀ := Taske724d7d203de1af512de02c5_chen_A1_lower_aux_sieve x
+  let z := Taske724d7d203de1af512de02c5_z x
+  let D := roughLevel x
+  let P := roughProduct x
+  let weights := lowerRosserWeight P D
+  let G := P.divisors.filter fun d => d<D
+  let l := x/2-2
+  let u := x-2
+  have hD₀ : D₀≤D := hz0.trans (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_z_le_D hx)
+  have hsub : G ⊆ Icc 1 D := by
+    intro d hd
+    obtain ⟨h,hl⟩ := mem_filter.mp hd
+    exact mem_Icc.mpr ⟨Nat.pos_of_mem_divisors h,hl.le⟩
+  have hdiv {d : ℕ} (hd : d∈G) : d∣P := Nat.dvd_of_mem_divisors (mem_filter.mp hd).1
+  have hcop (d : ℕ) (hd : d∈G) : (d-2).Coprime d := by
+    have hh := (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_oddProd_coprime_two z).coprime_dvd_right (hdiv hd)
+    obtain h|h := (mem_Icc.mp (hsub hd)).1.eq_or_lt
+    · simp [←h]
+    · exact (Nat.coprime_self_sub_left (by omega)).mpr hh
+  have heL : l+4=Taske724d7d203de1af512de02c5_chen_A1_lower_aux_l x := by
+    dsimp [l,Taske724d7d203de1af512de02c5_chen_A1_lower_aux_l]; omega
+  have hdRaw := hb l u D (by dsimp [l]; omega) (by dsimp [l,u]; omega) (by dsimp [u]; omega)
+    (by dsimp [l]; omega) (heL.symm ▸ hD) G (fun d => d-2) hsub hcop
+  have herr : lowerErrSum S D weights ≤ C*((x+2:ℕ):ℝ)*(Real.log ((x+2:ℕ):ℝ))^(-(3:ℝ)) := by
+    apply le_trans _ hdRaw
+    change (∑ d ∈ G, |weights d| * |S.rem d|) ≤ _
+    apply sum_le_sum
+    intro d hd
+    have he := forwardRough_rem (x:=x) (d:=d) (by omega) (hdiv hd) (mem_Icc.mp (hsub hd)).1
+    exact (mul_le_of_le_one_left (abs_nonneg (S.rem d)) (abs_lowerRosserWeight_le_one P D d)).trans_eq (congrArg abs he)
+  let Z := ⌈(D:ℝ)^(1/Taske724d7d203de1af512de02c5_chen_A1_lower_aux_s0)⌉₊
+  have hzZ : z≤Z := Taske724d7d203de1af512de02c5_chen_A1_lower_aux_D_cutoff hx
+  have hz3 : 3≤z := (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_z_bounds hx).1
+  have hden := hm D hD₀ S₀ (hlocal x) (by omega : 2≤Z)
+  dsimp only at hden
+  rw [Taske724d7d203de1af512de02c5_chen_A1_lower_aux_lowerFactor_eq,
+    Taske724d7d203de1af512de02c5_chen_A1_lower_aux_VProduct hzZ,
+    Taske724d7d203de1af512de02c5_chen_A1_lower_aux_supportedBelow hzZ] at hden
+  have hmain : (Taske724d7d203de1af512de02c5_a1-ε)*Taske724d7d203de1af512de02c5_V z ≤ S.mainSum weights := by
+    change _ ≤ S.mainSum (lowerRosserWeight S.prodPrimes D)
+    rw [mainSum_lowerRosserWeight_eq_setDensitySum S D]
+    exact hden
+  have hfin := mainSum_sub_lowerErrSum_le_siftedSum (S:=S) D weights
+    (lowerRosserWeight_certificate S.prodPrimes_squarefree S.prodPrimes_ne_zero
+      (fun _ h => Taske724d7d203de1af512de02c5_chen_A1_lower_aux_D_gt_factors hx h))
+    (lowerRosserWeight_hasLowerLevelSupport P D)
+  have hmass : (x:ℝ)/2 ≤ S.totalMass := by
+    change _ ≤ ((x+2:ℕ):ℝ)-((x/2+2:ℕ):ℝ)
+    push_cast
+    have h : ((x/2:ℕ):ℝ) ≤ (x:ℝ)/2 := Nat.cast_div_le
+    linarith
+  have hcoef := mul_nonneg (sub_nonneg.mpr hεa.le) (Taske724d7d203de1af512de02c5_chen_V_bounds_aux_V_pos z).le
+  have hprod := mul_le_mul hmass hmain hcoef ((by positivity : 0≤(x:ℝ)/2).trans hmass)
+  linarith only [hprod,hfin,herr,forwardRough_count x (by omega)]
+
 end
 
 end
