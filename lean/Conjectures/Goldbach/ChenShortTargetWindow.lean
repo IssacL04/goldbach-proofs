@@ -1,4 +1,5 @@
 import Mathlib
+import Conjectures.Goldbach.FareyHyperbolaRectangles
 import Conjectures.Goldbach.DeepPrimeMovingDiagonal
 import Conjectures.Goldbach.FareyCubeSqrtDensityRatio
 import Conjectures.QuadraticPrimes.LeventFiniteDftParseval
@@ -5501,6 +5502,495 @@ theorem chen_minor_target_exceptions (J A B N z y D R t : ℕ) [NeZero J] (v : Z
   change ((Finset.univ.filter (fun m => C<‖F m‖*(t:ℝ))).card:ℝ)*(t:ℝ)^2 ≤ B
   rw [hF]
   exact (minor_target_count K w v t C (by exact_mod_cast ht) hC hhat).trans hv
+
+-- Group compatible shifted divisors by their joint period, even when both divisors are large.
+private def periodPairs (M : ℕ) : Finset (ℕ × ℕ) :=
+  ((Finset.Icc 1 M) ×ˢ (Finset.Icc 1 M)).filter fun p => p.1.lcm p.2 ≤ M ∧ p.1.gcd p.2 ∣ 2
+
+private theorem period_fiber (M l : ℕ) (hl : 0 < l) :
+    ((periodPairs M).filter fun p => p.1.lcm p.2=l).card ≤ 2*l.divisors.card := by
+  classical
+  let S := (periodPairs M).filter fun p => p.1.lcm p.2=l
+  let f (p : ℕ×ℕ) := (p.1,p.1.gcd p.2)
+  have hm (p : ℕ×ℕ) (hp : p∈S) : 0 < p.1 ∧ p.1.gcd p.2 ∣ 2 ∧ p.1.lcm p.2=l := by
+    obtain ⟨h,he⟩ := Finset.mem_filter.mp hp
+    obtain ⟨h,hg⟩ := Finset.mem_filter.mp h
+    exact ⟨(Finset.mem_Icc.mp (Finset.mem_product.mp h).1).1,hg.2,he⟩
+  have hi : Set.InjOn f (S:Set (ℕ×ℕ)) := by
+    rintro ⟨d,r⟩ h₁ ⟨e,s⟩ h₂ h
+    obtain ⟨hd,hg,hL⟩ := hm _ h₁
+    have hf := congrArg Prod.fst h
+    change d=e at hf
+    subst e
+    have hgs := congrArg Prod.snd h
+    have hls := hL.trans (hm _ h₂).2.2.symm
+    obtain rfl : r=s := Nat.eq_of_mul_eq_mul_left hd ((Nat.gcd_mul_lcm d r).symm.trans
+      ((congrArg₂ (·*·) hgs hls).trans (Nat.gcd_mul_lcm d s)))
+    rfl
+  have hs : S.image f ⊆ l.divisors ×ˢ Finset.Icc 1 2 := by
+    apply Finset.image_subset_iff.mpr
+    intro p hp
+    obtain ⟨hd,hg,hL⟩ := hm _ hp
+    exact Finset.mem_product.mpr ⟨Nat.mem_divisors.mpr ⟨hL ▸ Nat.dvd_lcm_left p.1 p.2,hl.ne'⟩,
+      Finset.mem_Icc.mpr ⟨Nat.gcd_pos_of_pos_left p.2 hd,Nat.le_of_dvd (by decide) hg⟩⟩
+  change S.card ≤ _
+  rw [←Finset.card_image_of_injOn hi]
+  exact (Finset.card_le_card hs).trans_eq (by simp [Nat.card_Icc,mul_comm])
+
+private theorem period_sum (M : ℕ) (C : ℕ → ℝ) (hC : ∀ l, 0 ≤ C l) (T : ℝ)
+    (hτ : ∀ l ∈ Finset.Ioc 0 M, (l.divisors.card:ℝ) ≤ T) :
+    (∑ p ∈ periodPairs M, C (p.1.lcm p.2)) ≤ (2*T)*∑ l ∈ Finset.Ioc 0 M, C l := by
+  classical
+  let f (p : ℕ×ℕ) := p.1.lcm p.2
+  have maps (p : ℕ×ℕ) (hp : p∈periodPairs M) : f p∈Finset.Ioc 0 M := by
+    obtain ⟨hi,h⟩ := Finset.mem_filter.mp hp
+    obtain ⟨hd,hr⟩ := Finset.mem_product.mp hi
+    exact Finset.mem_Ioc.mpr ⟨Nat.lcm_pos (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1,h.1⟩
+  change (∑ p ∈ periodPairs M, C (f p)) ≤ _
+  rw [←Finset.sum_fiberwise_of_maps_to maps,Finset.mul_sum]
+  apply Finset.sum_le_sum
+  intro l hl
+  have he := Finset.sum_congr (s₁ :=  (periodPairs M).filter (fun p => f p=l)) rfl
+    (fun p hp => congrArg C (Finset.mem_filter.mp hp).2)
+  rw [he,Finset.sum_const,nsmul_eq_mul]
+  apply mul_le_mul_of_nonneg_right _ (hC l)
+  have h : (((periodPairs M).filter fun p => f p=l).card:ℝ) ≤ 2*(l.divisors.card:ℝ) := by
+    exact_mod_cast period_fiber M l (Finset.mem_Ioc.mp hl).1
+  linarith only [h,hτ l hl]
+
+private noncomputable def periodSum (M : ℕ) (a b : ℕ → ℂ) (n : ℕ) : ℂ :=
+  ∑ p ∈ periodPairs M, if p.1 ∣ n ∧ p.2 ∣ n+2 then a p.1*b p.2 else 0
+
+private theorem period_fourier (A k B M q : ℕ) (a b : ℕ → ℂ) (θ : ℝ) (u : ℤ)
+    (hk : k ≤ B) (hM : M ≤ B) (hq : 0 < q) (hqB : q ≤ B) (hu : IsCoprime u (q:ℤ))
+    (hθ : |θ-(u:ℝ)/q| ≤ 1/(q:ℝ)^2) (T W : ℝ) (hW : 0 ≤ W)
+    (hτ : ∀ l ∈ Finset.Ioc 0 M, (l.divisors.card:ℝ) ≤ T)
+    (hw : ∀ p ∈ periodPairs M, ‖a p.1*b p.2‖ ≤ W) (hT : 0 ≤ T) :
+    ‖∑ i ∈ Finset.range k, (RealPhase.phase θ)^(A+i)*periodSum M a b (A+i)‖ ≤
+      W*(2*T)*cellBudget B 1 M q := by
+  let ξ := RealPhase.phase θ
+  have he : (∑ i ∈ Finset.range k, ξ^(A+i)*periodSum M a b (A+i)) =
+      ∑ p ∈ periodPairs M, (a p.1*b p.2)*∑ i ∈ Finset.range k, divisorPhase p.1 p.2 ξ (A+i) := by
+    simp only [periodSum,Finset.mul_sum]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro p _
+    apply Finset.sum_congr rfl
+    intro i _
+    by_cases h : p.1 ∣ A+i ∧ p.2 ∣ A+i+2 <;> simp [divisorPhase,h,mul_comm]
+  have hb (p : ℕ×ℕ) (hp : p∈periodPairs M) :
+      ‖(a p.1*b p.2)*∑ i ∈ Finset.range k, divisorPhase p.1 p.2 ξ (A+i)‖ ≤ W*rowCap B θ (p.1.lcm p.2) := by
+    obtain ⟨hi,hg⟩ := Finset.mem_filter.mp hp
+    obtain ⟨hd,hr⟩ := Finset.mem_product.mp hi
+    have hh := effective_cell A k p.1 p.2 (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1 θ
+    simp only [hg.2,↓reduceIte] at hh
+    rw [norm_mul]
+    exact mul_le_mul (hw p hp) (hh.trans (rowCap_mono hk _ _)) (norm_nonneg _) hW
+  change ‖∑ i ∈ Finset.range k, ξ^(A+i)*periodSum M a b (A+i)‖ ≤ _
+  rw [he]
+  refine (norm_sum_le _ _).trans ((Finset.sum_le_sum hb).trans ?_)
+  rw [←Finset.mul_sum,mul_assoc]
+  apply mul_le_mul_of_nonneg_left _ hW
+  refine (period_sum M _ (rowCap_nonneg B θ) T hτ).trans ?_
+  apply mul_le_mul_of_nonneg_left _ (by positivity)
+  simpa only [cellBudget,one_mul] using rowCap_sum B M q θ u hq hqB hM hu hθ
+
+private noncomputable def periodChen (A M N z y n : ℕ) : ℂ :=
+  (↑((Real.log (n:ℝ))⁻¹):ℂ)*periodSum M (fun d => (lambdaDiv A d:ℂ))
+    (fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)) n
+
+private theorem normalized_period_bound (A B M N z y q : ℕ) (θ : ℝ) (u : ℤ) (T : ℝ)
+    (hT : 0 ≤ T) (hτ : ∀ l ∈ Finset.Ioc 0 M, (l.divisors.card:ℝ) ≤ T)
+    (hA : 2 ≤ A) (hMA : M ≤ A) (hM : M ≤ B) (hN : M ≤ N) (hcut : N < (z+1)^11)
+    (hq : 0 < q) (hqB : q ≤ B) (hu : IsCoprime u (q:ℤ)) (hθ : |θ-(u:ℝ)/q| ≤ 1/(q:ℝ)^2) :
+    ‖∑ i ∈ Finset.range B, (RealPhase.phase θ)^(A+i)*periodChen A M N z y (A+i)‖ ≤
+      242*T*cellBudget B 1 M q := by
+  let a (d : ℕ) := (lambdaDiv A d:ℂ)
+  let b (r : ℕ) := (shiftDiv (chenDivisorInput N z y) r:ℂ)
+  let f (i : ℕ) := (RealPhase.phase θ)^(A+i)*periodSum M a b (A+i)
+  let v (i : ℕ) := (Real.log ((A+i:ℕ):ℝ))⁻¹
+  have ha : 0 < Real.log (A:ℝ) := Real.log_pos (by exact_mod_cast (show 1 < A by omega))
+  have hw (p : ℕ×ℕ) (hp : p∈periodPairs M) : ‖a p.1*b p.2‖ ≤ Real.log A*121 := by
+    obtain ⟨hi,_⟩ := Finset.mem_filter.mp hp
+    obtain ⟨hd,hr⟩ := Finset.mem_product.mp hi
+    obtain ⟨hd₁,hdM⟩ := Finset.mem_Icc.mp hd
+    obtain ⟨hr₁,hrM⟩ := Finset.mem_Icc.mp hr
+    have hda := Real.log_le_log (by exact_mod_cast hd₁ : (0:ℝ) < p.1) (by exact_mod_cast hdM.trans hMA : (p.1:ℝ) ≤ A)
+    have hlog := Real.log_natCast_nonneg p.1
+    have hμ : |(ArithmeticFunction.moebius p.1:ℝ)| ≤ 1 := by exact_mod_cast ArithmeticFunction.abs_moebius_le_one (n:=p.1)
+    have h₁ : ‖a p.1‖ ≤ Real.log A := by
+      rw [show a p.1=(lambdaDiv A p.1:ℂ) by rfl,Complex.norm_real,Real.norm_eq_abs,lambdaDiv,abs_mul,abs_of_nonneg (sub_nonneg.mpr hda)]
+      exact (mul_le_of_le_one_left (sub_nonneg.mpr hda) hμ).trans (sub_le_self _ hlog)
+    have h₂ : ‖b p.2‖ ≤ 121 := by
+      simpa only [b,Complex.norm_real,Real.norm_eq_abs] using chen_coefficient_bounded N z y p.2 hr₁ (hrM.trans hN) hcut
+    rw [norm_mul]
+    exact mul_le_mul h₁ h₂ (norm_nonneg _) ha.le
+  have hpre (k : ℕ) (hk : k ≤ B) := period_fourier A k B M q a b θ u hk hM hq hqB hu hθ T
+    (Real.log A*121) (by positivity) hτ hw hT
+  have hlog (i : ℕ) : 0 < Real.log ((A+i:ℕ):ℝ) := Real.log_pos (by exact_mod_cast (show 1 < A+i by omega))
+  have h := abel_prefix f v _ B hpre (fun i => inv_nonneg.mpr (hlog i).le)
+    (fun i => inv_anti₀ (hlog i) (Real.log_le_log (by positivity) (by exact_mod_cast (show A+i ≤ A+(i+1) by omega))))
+  have he (i : ℕ) : (RealPhase.phase θ)^(A+i)*periodChen A M N z y (A+i)=(v i:ℂ)*f i := by
+    dsimp only [v,f,a,b,periodChen]; ring
+  simp_rw [he]
+  refine h.trans_eq ?_
+  dsimp only [v,Nat.add_zero]
+  field_simp [ha.ne']
+  ring
+
+-- Lambda can be centered at the start of the summand box without changing the full weight.
+private theorem lambda_fixed_sum (A n : ℕ) (hn : 2 ≤ n) :
+    (∑ d ∈ n.divisors, lambdaDiv A d) = ArithmeticFunction.vonMangoldt n := by
+  have hz : (∑ d ∈ n.divisors, (ArithmeticFunction.moebius d:ℝ))=0 := by
+    change (∑ d ∈ n.divisors, (ArithmeticFunction.moebius : ArithmeticFunction ℝ) d)=0
+    rw [←ArithmeticFunction.coe_mul_zeta_apply,ArithmeticFunction.coe_moebius_mul_coe_zeta,
+      ArithmeticFunction.one_apply_ne (by omega)]
+  rw [←sum_lambdaDiv n]
+  simp only [lambdaDiv,mul_sub,Finset.sum_sub_distrib,←Finset.sum_mul,hz,zero_mul]
+
+private def divisorPairs (n : ℕ) := n.divisors ×ˢ (n+2).divisors
+
+private theorem small_period_exact (M n : ℕ) (hn : 0 < n) (a b : ℕ → ℂ) :
+    periodSum M a b n = ∑ p ∈ (divisorPairs n).filter (fun p => p.1.lcm p.2 ≤ M), a p.1*b p.2 := by
+  classical
+  have he : (periodPairs M).filter (fun p => p.1 ∣ n ∧ p.2 ∣ n+2) =
+      (divisorPairs n).filter (fun p => p.1.lcm p.2 ≤ M) := by
+    ext p
+    simp only [periodPairs,divisorPairs,Finset.mem_filter,Finset.mem_product,Finset.mem_Icc,Nat.mem_divisors]
+    constructor
+    · rintro ⟨⟨_,hL,_⟩,hd,hr⟩
+      exact ⟨⟨⟨hd,hn.ne'⟩,⟨hr,by omega⟩⟩,hL⟩
+    · rintro ⟨⟨⟨hd,_⟩,⟨hr,_⟩⟩,hL⟩
+      have hd₀ := Nat.pos_of_dvd_of_pos hd hn
+      have hr₀ := Nat.pos_of_dvd_of_pos hr (show 0 < n+2 by omega)
+      have hl := Nat.lcm_pos hd₀ hr₀
+      have hg := (Nat.dvd_add_right ((Nat.gcd_dvd_left p.1 p.2).trans hd)).mp ((Nat.gcd_dvd_right p.1 p.2).trans hr)
+      exact ⟨⟨⟨⟨hd₀,(Nat.le_of_dvd hl (Nat.dvd_lcm_left _ _)).trans hL⟩,
+        ⟨hr₀,(Nat.le_of_dvd hl (Nat.dvd_lcm_right _ _)).trans hL⟩⟩,hL,hg⟩,hd,hr⟩
+  simp only [periodSum,←Finset.sum_filter,he]
+
+-- After the joint-period cutoff the remainder consists exactly of longer true divisor periods.
+theorem chen_joint_period_tail (A M N z y n : ℕ) (hn : 2 ≤ n) :
+    ((normalizedLambda n*shiftedChenWeight N z y n:ℝ):ℂ)-periodChen A M N z y n =
+      (↑((Real.log (n:ℝ))⁻¹):ℂ)*∑ p ∈ (divisorPairs n).filter (fun p => M < p.1.lcm p.2),
+        (lambdaDiv A p.1:ℂ)*(shiftDiv (chenDivisorInput N z y) p.2:ℂ) := by
+  let g := chenDivisorInput N z y
+  let a (d : ℕ) := (lambdaDiv A d:ℂ)
+  let b (r : ℕ) := (shiftDiv g r:ℂ)
+  have hsum : (∑ p ∈ divisorPairs n, a p.1*b p.2) =
+      (ArithmeticFunction.vonMangoldt n:ℂ)*(shiftedChenWeight N z y n:ℂ) := by
+    rw [divisorPairs,Finset.sum_product]
+    simp only [←Finset.mul_sum,←Finset.sum_mul,a,b,←Complex.ofReal_sum,lambda_fixed_sum A n hn,sum_shiftDiv,g,chenDivisorInput_add_two]
+  have hsplit := Finset.sum_filter_add_sum_filter_not (divisorPairs n) (fun p => p.1.lcm p.2 ≤ M) (fun p => a p.1*b p.2)
+  simp only [not_le] at hsplit
+  rw [hsum,←small_period_exact M n (by omega) a b] at hsplit
+  have hfull : ((normalizedLambda n*shiftedChenWeight N z y n:ℝ):ℂ) =
+      (↑((Real.log (n:ℝ))⁻¹):ℂ)*((ArithmeticFunction.vonMangoldt n:ℂ)*(shiftedChenWeight N z y n:ℂ)) := by
+    simp only [normalizedLambda,div_eq_mul_inv,Complex.ofReal_mul]; ring
+  rw [hfull,←hsplit]
+  change _ - (↑((Real.log (n:ℝ))⁻¹):ℂ)*periodSum M a b n = _
+  ring
+
+-- Through M the loss from grouping both divisors is smaller than any fixed power of B.
+theorem chen_joint_period_fourier (ε : ℝ) (hε : 0 < ε) :
+    ∃ C : ℝ, 0 < C ∧ ∀ A B M N z y q : ℕ, ∀ θ : ℝ, ∀ u : ℤ,
+    2 ≤ A → M ≤ A → M ≤ B → M ≤ N → N < (z+1)^11 → 0 < q → q ≤ B →
+    IsCoprime u (q:ℤ) → |θ-(u:ℝ)/q| ≤ 1/(q:ℝ)^2 →
+    ‖∑ i ∈ Finset.range B, (RealPhase.phase θ)^(A+i)*periodChen A M N z y (A+i)‖ ≤
+      C*(B:ℝ)^ε*cellBudget B 1 M q := by
+  obtain ⟨K,hK,hdiv⟩ := MathlibNt.AnalyticNumberTheory.LargeSieve.LiLiuPrereqFouvry.divisors_completion_loss hε
+  refine ⟨242*K,by positivity,?_⟩
+  intro A B M N z y q θ u hA hMA hMB hMN hcut hq hqB hu hθ
+  have hτ (l : ℕ) (hl : l∈Finset.Ioc 0 M) : (l.divisors.card:ℝ) ≤ K*(B:ℝ)^ε := by
+    have hl₀ := (Finset.mem_Ioc.mp hl).1
+    calc
+      _ ≤ (l.divisors.card:ℝ)*(3+2*Real.log l) := le_mul_of_one_le_right (by positivity)
+        (by linarith only [Real.log_natCast_nonneg l])
+      _ ≤ K*(l:ℝ)^ε := hdiv l hl₀
+      _ ≤ K*(B:ℝ)^ε := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity)
+        (by exact_mod_cast (Finset.mem_Ioc.mp hl).2.trans hMB) hε.le) hK.le
+  simpa only [mul_assoc] using normalized_period_bound A B M N z y q θ u (K*(B:ℝ)^ε)
+    (by positivity) hτ hA hMA hMB hMN hcut hq hqB hu hθ
+
+private theorem single_budget_saving (B M q s : ℕ) (hs : 0 < s) (hM : M*s^2 ≤ B)
+    (h₁ : s^2 ≤ q) (h₂ : q*s^2 ≤ B) :
+    cellBudget B 1 M q*(s:ℝ)^2 ≤ 25*(B:ℝ)*(1+Real.log (2*(B:ℝ))) := by
+  have hq := (pow_pos hs 2).trans_le h₁
+  have hB := hq.trans_le ((Nat.le_mul_of_pos_right q (pow_pos hs 2)).trans h₂)
+  let L := 1+Real.log (2*(B:ℝ))
+  have hL : 1 ≤ L := by
+    have h : (1:ℝ) ≤ B := by exact_mod_cast hB
+    exact le_add_of_nonneg_right (Real.log_nonneg (by linarith))
+  have hfrac : ((B:ℝ)/q)*(s:ℝ)^2 ≤ B := calc
+    _ ≤ ((B:ℝ)/q)*q := mul_le_mul_of_nonneg_left (by exact_mod_cast h₁) (by positivity)
+    _ = B := div_mul_cancel₀ _ (by exact_mod_cast hq.ne')
+  have hm : (M:ℝ)*(s:ℝ)^2 ≤ B := by exact_mod_cast hM
+  have hq' : (q:ℝ)*(s:ℝ)^2 ≤ B := by exact_mod_cast h₂
+  have hsum : ((B:ℝ)/q+M+q)*(s:ℝ)^2 ≤ 3*B := by linarith only [hm,hq',hfrac]
+  simp only [cellBudget,one_mul]
+  change (8*((B:ℝ)/q+M+q)*L+M)*(s:ℝ)^2 ≤ 25*(B:ℝ)*L
+  linarith only [mul_le_mul_of_nonneg_right hsum (show 0 ≤ 8*L by linarith only [hL]),hm,
+    mul_le_mul_of_nonneg_left hL (Nat.cast_nonneg B)]
+
+-- The complete joint-period contribution through B divided by t to the fourth can be removed
+-- from the true weight on minor frequencies with at most B divided by t to the fourth exceptional targets.
+theorem chen_joint_period_target_exceptions (ε : ℝ) (hε : 0 < ε) :
+    ∃ C : ℝ, 0 < C ∧ ∀ J A B M N z y t : ℕ, ∀ [NeZero J], ∀ v : ZMod J → ℂ,
+    2 ≤ A → 0 < t → M ≤ A → M ≤ N → M*(t^2)^2 ≤ B → 64*(t^2)^5 ≤ B → B ≤ J → N < (z+1)^11 →
+    (∑ n, ‖v n‖^2) ≤ B →
+    let K := minorGrid J (t^2) (t^2) (2*(4*(t^2)^3))
+    let w := boxOnCycle J A B (periodChen A M N z y)
+    let bad := Finset.univ.filter (fun m => C*(B:ℝ)^ε*B*(1+Real.log (2*(B:ℝ))) < ‖targetConvolution (freqPart K w) v m‖*(t:ℝ)^2)
+    (bad.card:ℝ)*((t:ℝ)^2)^2 ≤ B := by
+  obtain ⟨C,hC,hfour⟩ := chen_joint_period_fourier ε hε
+  refine ⟨25*C,by positivity,?_⟩
+  intro J A B M N z y t inst v hA ht hMA hMN hM hwidth hBJ hcut hv K w bad
+  let s := t^2
+  let T := 4*s^3
+  let L := 1+Real.log (2*(B:ℝ))
+  let V := 25*C*(B:ℝ)^ε*B*L
+  have hs : 0 < s := pow_pos ht _
+  have hT : 0 < T := by dsimp [T]; positivity
+  have hB : 0 < B := (show 0 < 64*s^5 by positivity).trans_le hwidth
+  have hL : 0 < L := by
+    have h : (1:ℝ) ≤ B := by exact_mod_cast hB
+    dsimp [L]; linarith only [Real.log_nonneg (show 1 ≤ 2*(B:ℝ) by linarith only [h])]
+  have hV : 0 < V := by dsimp [V]; positivity
+  have hh (k : ZMod J) (hk : k∈K) : ‖ZMod.dft w k‖*(s:ℝ)^2 ≤ V := by
+    obtain ⟨q,u,hq,hq',hu,hθ⟩ := dirichlet_grid_minor J s T hT k hk
+    have hqq : q*s^2 ≤ B := (Nat.mul_le_mul_right (s^2) hq').trans
+      ((show 16*T*s^2=64*s^5 by dsimp [T]; ring).le.trans hwidth)
+    have hMB := (Nat.le_mul_of_pos_right M (pow_pos hs 2)).trans hM
+    have hqB := (Nat.le_mul_of_pos_right q (pow_pos hs 2)).trans hqq
+    have h := hfour A B M N z y q (((-k).val:ℝ)/J) u hA hMA hMB hMN hcut
+      ((pow_pos hs 2).trans hq) hqB hu hθ
+    change ‖ZMod.dft (boxOnCycle J A B _) k‖*(s:ℝ)^2 ≤ V
+    rw [box_dft,grid_phase]
+    refine (mul_le_mul_of_nonneg_right h (sq_nonneg _)).trans ?_
+    have hb := single_budget_saving B M q s hs hM hq.le hqq
+    dsimp only [V,L]
+    linarith only [mul_le_mul_of_nonneg_left hb (show 0 ≤ C*(B:ℝ)^ε by positivity)]
+  simpa only [bad,V,L,s,Nat.cast_pow] using
+    (minor_target_count K w v (s:ℝ) V (by exact_mod_cast hs) hV hh).trans hv
+
+-- The first possible switched divisor of a rough number has one factor above z and two at least y.
+private theorem switched_size {m z y : ℕ} (hm : 0 < m) (hz : z < m.minFac)
+    (hn : triplePenalty y m.primeFactorsList ≠ 0) : (z+1)*y^2 ≤ m := by
+  obtain ⟨a,b,c,h⟩ : ∃ a b c, m.primeFactorsList=[a,b,c] := by
+    have hh := triplePenalty_ne_zero_length y _ hn
+    cases he : m.primeFactorsList with
+    | nil => simp [he] at hh
+    | cons a l =>
+      cases l with
+      | nil => simp [he] at hh
+      | cons b l =>
+        cases l with
+        | nil => simp [he] at hh
+        | cons c l =>
+          cases l with
+          | nil => exact ⟨a,b,c,rfl⟩
+          | cons d l => simp [he] at hh
+  have hb : y ≤ b := by by_contra h'; simp [h,triplePenalty,h'] at hn
+  have hsort := (Nat.primeFactorsList_sorted m).pairwise
+  rw [h] at hsort
+  have hbc : b ≤ c := (List.pairwise_cons.mp (List.pairwise_cons.mp hsort).2).1 _ (by simp)
+  have ha := Nat.mem_primeFactorsList'.mp (show a∈m.primeFactorsList by simp [h])
+  have hza := hz.trans_le (Nat.minFac_le_of_dvd ha.1.two_le ha.2.1)
+  have he := Nat.prod_primeFactorsList hm.ne'
+  rw [h] at he
+  simpa only [sq,List.prod_cons,List.prod_nil,mul_one,mul_assoc,←he] using
+    Nat.mul_le_mul (show z+1 ≤ a by omega) (Nat.mul_le_mul hb (hb.trans hbc))
+
+private theorem rough_prefix_sum (m N z y M : ℕ) (hm : 0 < m) (hmN : m ≤ N) (hz : z < m.minFac)
+    (hM : 1 ≤ M) (hy : y ≤ M) (hcut : M < (z+1)*y^2) :
+    2*(∑ r ∈ m.divisors.filter (fun r => r ≤ M), shiftDiv (chenDivisorInput N z y) r) =
+      2-(smallPrimeCount y m:ℝ) := by
+  let S := m.divisors.filter (fun r => r ≤ M)
+  have hpoint (r : ℕ) (hr : r∈S) : 2*shiftDiv (chenDivisorInput N z y) r =
+      (if r=1 then (2:ℝ) else 0)-bandAtom y r := by
+    obtain ⟨hd,hR⟩ := Finset.mem_filter.mp hr
+    obtain ⟨hdv,_⟩ := Nat.mem_divisors.mp hd
+    have hr₀ := Nat.pos_of_dvd_of_pos hdv hm
+    by_cases he : r=1
+    · subst r
+      have hc : shiftDiv (chenDivisorInput N z y) 1 = 1 := by
+        rw [shiftDiv,ArithmeticFunction.mul_apply_one]
+        simp [chenDivisorInput,ArithmeticFunction.intCoe_apply]
+      simp [hc,bandAtom,Nat.not_prime_one]
+    have hrough := hz.trans_le (Nat.minFac_le_of_dvd (Nat.minFac_prime he).two_le ((Nat.minFac_dvd r).trans hdv))
+    rw [chen_rough_coefficient N z y r (by omega) ((Nat.le_of_dvd hm hdv).trans hmN) hrough]
+    have hzero : shiftDiv (switchedTriple y) r=0 := by
+      rw [shiftDiv_sum_mul]; apply Finset.sum_eq_zero
+      intro d hd'
+      have hdvr := (Nat.mem_divisors.mp hd').1
+      have hd₀ := Nat.pos_of_dvd_of_pos hdvr hr₀
+      by_cases he₁ : d=1
+      · simp [switchedTriple,he₁,triplePenalty]
+      have hdrough := hrough.trans_le (Nat.minFac_le_of_dvd (Nat.minFac_prime he₁).two_le ((Nat.minFac_dvd d).trans hdvr))
+      have hn : triplePenalty y d.primeFactorsList=0 := by
+        by_contra hn
+        exact (not_lt_of_ge ((switched_size hd₀ hdrough hn).trans ((Nat.le_of_dvd hr₀ hdvr).trans hR))) hcut
+      simp [switchedTriple,hn]
+    simp [hzero,he]
+  have h1 : 1∈S := Finset.mem_filter.mpr ⟨Nat.one_mem_divisors.mpr hm.ne',hM⟩
+  have hband : (∑ r ∈ S, bandAtom y r) = smallPrimeCount y m := by
+    have hsub : S ⊆ m.divisors := Finset.filter_subset _ _
+    rw [Finset.sum_subset hsub]
+    · rw [←ArithmeticFunction.coe_mul_zeta_apply,bandAtom_sum]
+    · intro r hr hnr
+      have hlarge : ¬r ≤ M := fun hh => hnr (Finset.mem_filter.mpr ⟨hr,hh⟩)
+      simp [bandAtom,show ¬r < y by omega]
+  change 2*(∑ r ∈ S, _) = _
+  rw [Finset.mul_sum,Finset.sum_congr rfl hpoint,Finset.sum_sub_distrib,hband]
+  simp [h1]
+
+private theorem prime_period_basis (A M p : ℕ) (hp : p.Prime) (hMp : M < p) (b : ℕ → ℂ) :
+    periodSum M (fun d => (lambdaDiv A d:ℂ)) b p =
+      (Real.log (A:ℝ):ℂ)*∑ r ∈ (p+2).divisors.filter (fun r => r ≤ M), b r := by
+  rw [small_period_exact M p hp.pos,Finset.sum_filter,divisorPairs,Finset.sum_product,hp.divisors]
+  rw [Finset.sum_insert (by simpa using hp.ne_one.symm),Finset.sum_singleton]
+  have hzero (r : ℕ) (hr : r∈(p+2).divisors) : ¬p.lcm r ≤ M := by
+    have hL := Nat.lcm_pos hp.pos (Nat.pos_of_dvd_of_pos (Nat.mem_divisors.mp hr).1 (by omega : 0 < p+2))
+    exact not_le.mpr (hMp.trans_le (Nat.le_of_dvd hL (Nat.dvd_lcm_left _ _)))
+  have hh := Finset.sum_eq_zero (s := (p+2).divisors) (fun r hr =>
+    show (if p.lcm r ≤ M then (lambdaDiv A p:ℂ)*b r else 0)=0 by simp [hzero r hr])
+  simp only [Nat.lcm_one_left,hh,add_zero,Finset.mul_sum,Finset.sum_filter]
+  apply Finset.sum_congr rfl
+  intro r _
+  by_cases hr : r ≤ M <;> simp [hr,lambdaDiv]
+
+-- On rough shifted primes the entire long-period correction reduces to the actual switched triple
+-- and the change in the logarithm across the summand interval.
+theorem chen_joint_period_at_prime (A M N z y p : ℕ) (hp : p.Prime) (hMp : M < p) (hM : 1 ≤ M)
+    (hpN : p+2 ≤ N) (hz : z < (p+2).minFac) (hy : y ≤ M) (hcut : M < (z+1)*y^2) :
+    2*(Real.log (p:ℝ):ℂ)*periodChen A M N z y p =
+      (Real.log (A:ℝ):ℂ)*(2*(shiftedChenWeight N z y p:ℂ)+(triplePenalty y (p+2).primeFactorsList:ℂ)) := by
+  let b (r : ℕ) := (shiftDiv (chenDivisorInput N z y) r:ℂ)
+  have he := prime_period_basis A M p hp hMp b
+  have hsum := rough_prefix_sum (p+2) N z y M (by omega) hpN hz hM hy hcut
+  have hc := congrArg ((↑) : ℝ → ℂ) hsum
+  simp only [Complex.ofReal_mul,Complex.ofReal_ofNat,Complex.ofReal_sum,Complex.ofReal_sub,Complex.ofReal_natCast] at hc
+  have hw : 2*(shiftedChenWeight N z y p:ℂ)+(triplePenalty y (p+2).primeFactorsList:ℂ) =
+      2-(smallPrimeCount y (p+2):ℂ) := by
+    simp only [shiftedChenWeight,hpN,hz,and_self,↓reduceIte,Complex.ofReal_sub,Complex.ofReal_one,
+      Complex.ofReal_div,Complex.ofReal_ofNat,Nat.cast_add,Complex.ofReal_add,Complex.ofReal_natCast]; ring
+  have hl := Real.log_pos (by exact_mod_cast hp.one_lt : 1 < (p:ℝ))
+  rw [periodChen,he,hw,←hc]
+  dsimp only [b]
+  rw [Complex.ofReal_inv]
+  have hlog : ((Real.log (p:ℝ):ℝ):ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hl.ne'
+  field_simp [hlog]
+
+private theorem small_prime_coefficient (N z y p d : ℕ) (hp : p.Prime) (hpz : p ≤ z) (hd : 0 < d) :
+    shiftDiv (chenDivisorInput N z y) (p*d) =
+      if p ∣ d then 0 else -shiftDiv (chenDivisorInput N z y) d := by
+  by_cases hpd : p ∣ d
+  · simp only [hpd,↓reduceIte]
+    rw [shiftDiv_sum_mul]
+    apply Finset.sum_eq_zero
+    intro k hk
+    have hdiv := (Nat.mem_divisors.mp hk).1
+    have hk₀ := Nat.pos_of_dvd_of_pos hdiv (Nat.mul_pos hp.pos hd)
+    by_cases hpk : p ∣ k
+    · have hk₂ := hp.two_le.trans (Nat.le_of_dvd hk₀ hpk)
+      have hback : k-2+2=k := by omega
+      have hsmall := (Nat.minFac_le_of_dvd hp.two_le hpk).trans hpz
+      simp [chenDivisorInput,show k ≠ 1 by omega,hk₂,shiftedChenWeight,hback,not_lt.mpr hsmall]
+    · have hc := (hp.coprime_iff_not_dvd.mpr hpk).mul_left (hp.coprime_iff_not_dvd.mpr hpk)
+      have hsq : p*p ∣ k*(p*d/k) := by
+        rw [Nat.mul_div_cancel' hdiv]
+        exact Nat.mul_dvd_mul_left p hpd
+      have hn := ArithmeticFunction.moebius_eq_zero_of_not_squarefree
+        (fun h => Nat.squarefree_iff_prime_squarefree.mp h p hp (hc.dvd_of_dvd_mul_left hsq))
+      simp [hn]
+  · simp only [hpd,↓reduceIte]
+    rw [chen_shift_smooth_factor N z y p d hp.pos hd (hp.coprime_iff_not_dvd.mpr hpd)]
+    · simp [ArithmeticFunction.moebius_apply_prime hp]
+    · intro r hr
+      have he := (Nat.prime_dvd_prime_iff_eq (Nat.mem_primeFactors.mp hr).1 hp).mp (Nat.mem_primeFactors.mp hr).2.1
+      simpa only [he] using hpz
+
+-- A single small prime divisor cancels every pair lying on the same side of the cutoff.
+theorem chen_nonrough_boundary (N z y m M p : ℕ) (hm : 0 < m) (hp : p.Prime) (hpz : p ≤ z) (hpm : p ∣ m) :
+    let C := shiftDiv (chenDivisorInput N z y)
+    let S := m.divisors.filter (fun r => r ≤ M)
+    (∑ r ∈ S, C r) = ∑ r ∈ S.filter (fun r => ¬p ∣ r ∧ M < p*r), C r := by
+  classical
+  intro C S
+  let U := S.filter (fun r => ¬p ∣ r)
+  let V := S.filter (fun r => p ∣ r)
+  let W := U.filter (fun r => p*r ≤ M)
+  let f (r : ℕ) := p*r
+  have hi : Set.InjOn f (W:Set ℕ) := fun _ _ _ _ h => Nat.eq_of_mul_eq_mul_left hp.pos h
+  have hsub : W.image f ⊆ V := by
+    apply Finset.image_subset_iff.mpr
+    intro r hr
+    obtain ⟨hu,hM⟩ := Finset.mem_filter.mp hr
+    obtain ⟨hs,hp'⟩ := Finset.mem_filter.mp hu
+    have hd := (Nat.mem_divisors.mp (Finset.mem_filter.mp hs).1).1
+    exact Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨Nat.mem_divisors.mpr
+      ⟨(hp.coprime_iff_not_dvd.mpr hp').mul_dvd_of_dvd_of_dvd hpm hd,hm.ne'⟩,hM⟩,dvd_mul_right _ _⟩
+  have hzero (r : ℕ) (hr : r∈V) (hnot : r∉W.image f) : C r=0 := by
+    obtain ⟨hs,hdv⟩ := Finset.mem_filter.mp hr
+    obtain ⟨hd,hM⟩ := Finset.mem_filter.mp hs
+    have hrd := (Nat.mem_divisors.mp hd).1
+    obtain ⟨d,rfl⟩ := hdv
+    have hd₀ := Nat.pos_of_dvd_of_pos ((dvd_mul_left d p).trans hrd) hm
+    have hpd : p ∣ d := by
+      by_contra h'
+      apply hnot
+      apply Finset.mem_image.mpr
+      refine ⟨d,Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨?_,h'⟩,hM⟩,rfl⟩
+      exact Finset.mem_filter.mpr ⟨Nat.mem_divisors.mpr ⟨(dvd_mul_left d p).trans hrd,hm.ne'⟩,
+        (Nat.le_mul_of_pos_left d hp.pos).trans hM⟩
+    simp [C,small_prime_coefficient N z y p d hp hpz hd₀,hpd]
+  have hneg : (∑ r ∈ V, C r) = -(∑ r ∈ W, C r) := by
+    rw [←Finset.sum_subset hsub hzero,Finset.sum_image hi,←Finset.sum_neg_distrib]
+    apply Finset.sum_congr rfl
+    intro d hd
+    obtain ⟨hu,_⟩ := Finset.mem_filter.mp hd
+    obtain ⟨hs,hp'⟩ := Finset.mem_filter.mp hu
+    have hd₀ := Nat.pos_of_dvd_of_pos (Nat.mem_divisors.mp (Finset.mem_filter.mp hs).1).1 hm
+    simp [C,f,small_prime_coefficient N z y p d hp hpz hd₀,hp']
+  have hs := Finset.sum_filter_add_sum_filter_not S (fun r => p ∣ r) C
+  change (∑ r ∈ V, C r)+(∑ r ∈ U, C r) = _ at hs
+  have hu := Finset.sum_filter_add_sum_filter_not U (fun r => p*r ≤ M) C
+  change (∑ r ∈ W, C r)+_ = _ at hu
+  rw [←hs,hneg,←hu]
+  simp only [U,Finset.filter_filter,not_le]
+  ring
+
+-- On every prime in the box the discarded shifted information consists of a switched triple
+-- on rough shifts or a single divisor boundary on the least small-prime progression.
+theorem chen_joint_period_prime_correction (A M N z y p : ℕ) (hp : p.Prime) (hMp : M < p) (hM : 1 ≤ M)
+    (hpN : p+2 ≤ N) (hy : y ≤ M) (hcut : M < (z+1)*y^2) :
+    let m := p+2
+    let a := m.minFac
+    let U := m.divisors.filter (fun r => r ≤ M)
+    let e : ℂ := if z < a then (triplePenalty y m.primeFactorsList:ℂ) else
+      2*∑ r ∈ U.filter (fun r => ¬a ∣ r ∧ M < a*r), (shiftDiv (chenDivisorInput N z y) r:ℂ)
+    2*(Real.log (p:ℝ):ℂ)*periodChen A M N z y p =
+      (Real.log (A:ℝ):ℂ)*(2*(shiftedChenWeight N z y p:ℂ)+e) := by
+  classical
+  intro m a U e
+  by_cases hz : z < a
+  · simpa only [e,hz,↓reduceIte] using chen_joint_period_at_prime A M N z y p hp hMp hM hpN hz hy hcut
+  · have hm : 0 < m := by dsimp [m]; omega
+    have hprime : a.Prime := Nat.minFac_prime (show m ≠ 1 by dsimp [m]; omega)
+    have hbound := chen_nonrough_boundary N z y m M a hm hprime (le_of_not_gt hz) (Nat.minFac_dvd m)
+    have hb := congrArg ((↑) : ℝ→ℂ) hbound
+    simp only [Complex.ofReal_sum] at hb
+    have hg : shiftedChenWeight N z y p=0 := by
+      simp [shiftedChenWeight,show ¬z < (p+2).minFac from hz]
+    have he := prime_period_basis A M p hp hMp (fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ))
+    have hl := Real.log_pos (by exact_mod_cast hp.one_lt : 1 < (p:ℝ))
+    rw [periodChen,he,hg]
+    simp only [e,hz,↓reduceIte,Complex.ofReal_zero,mul_zero,zero_add]
+    rw [←hb]
+    dsimp only [m,U]
+    rw [Complex.ofReal_inv]
+    have hlog : ((Real.log (p:ℝ):ℝ):ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hl.ne'
+    field_simp [hlog]
 
 end
 
