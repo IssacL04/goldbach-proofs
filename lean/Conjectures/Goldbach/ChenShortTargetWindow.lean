@@ -1682,13 +1682,68 @@ private theorem brun_constant : 1/2 ≤ 1 - brunLoss 200 * Real.exp (brunLoss 20
   linarith only [mul_le_mul hsmall h (Real.exp_pos _).le (by norm_num : (0:ℝ) ≤ 1/8)]
 
 -- Here the sieve level depends on a fixed power of z even when the primorial greatly exceeds n.
-private theorem truncated_pairs_brun (n t z : ℕ) (ht : t ≤ n) (hn : n % 6 = 4) (hz : 2 ≤ z) :
+-- Translate all root sets as the summation interval moves, preserving each local density.
+private def translateRoots (A p : ℕ) (F : Finset ℕ) : Finset ℕ :=
+  F.image fun a : ℕ => ((a:ZMod p) - (A:ZMod p)).val
+
+private theorem translate_subset (A p : ℕ) (F : Finset ℕ) (hF : F ⊆ Finset.range p) :
+    translateRoots A p F ⊆ Finset.range p := by
+  by_cases hp : p = 0
+  · subst p
+    have he : F = ∅ := Finset.subset_empty.mp (by simpa only [Finset.range_zero] using hF)
+    simp [translateRoots,he]
+  · let : NeZero p := ⟨hp⟩
+    intro t ht
+    obtain ⟨a,_,rfl⟩ := Finset.mem_image.mp ht
+    exact Finset.mem_range.mpr (ZMod.val_lt _)
+
+private theorem translate_card (A p : ℕ) (F : Finset ℕ) (hp : 0 < p) (hF : F ⊆ Finset.range p) :
+    (translateRoots A p F).card = F.card := by
+  let : NeZero p := ⟨hp.ne'⟩
+  apply Finset.card_image_iff.mpr
+  intro a ha b hb h
+  have he : (a:ZMod p) = (b:ZMod p) := sub_left_inj.mp (ZMod.val_injective p h)
+  simpa only [ZMod.val_natCast,Nat.mod_eq_of_lt (Finset.mem_range.mp (hF ha)),
+    Nat.mod_eq_of_lt (Finset.mem_range.mp (hF hb))] using congrArg ZMod.val he
+
+private theorem translate_mem (A p i : ℕ) (F : Finset ℕ) (hp : 0 < p) (hF : F ⊆ Finset.range p) :
+    i%p ∈ translateRoots A p F ↔ (A+i)%p ∈ F := by
+  let : NeZero p := ⟨hp.ne'⟩
+  constructor
+  · intro h
+    obtain ⟨a,ha,he⟩ := Finset.mem_image.mp h
+    have hh : (a:ZMod p) - (A:ZMod p) = (i:ZMod p) :=
+      ZMod.val_injective p (by simpa only [ZMod.val_natCast] using he)
+    have he' : ((A+i:ℕ):ZMod p) = (a:ZMod p) := by push_cast; linear_combination -hh
+    have hr : (A+i)%p = a := by
+      simpa only [ZMod.val_natCast,Nat.mod_eq_of_lt (Finset.mem_range.mp (hF ha))] using congrArg ZMod.val he'
+    rwa [hr]
+  · intro h
+    refine Finset.mem_image.mpr ⟨(A+i)%p,h,?_⟩
+    have hh : (((A+i)%p:ℕ):ZMod p) - (A:ZMod p) = (i:ZMod p) := by
+      rw [ZMod.natCast_mod,Nat.cast_add]; abel
+    simpa only [ZMod.val_natCast] using congrArg ZMod.val hh
+
+def boxPairs (n A t z : ℕ) : Finset ℕ :=
+  (Finset.range (t+1)).filter fun i => A+i ∈ siftedPairs (Nat.primesLE z) n
+
+private theorem box_pairs_brun (n A t z : ℕ) (ht : A+t ≤ n) (hn : n % 6 = 4) (hz : 2 ≤ z) :
     ((t+1:ℕ):ℝ)/2 * (∏ p ∈ Nat.primesLE z, (1 - ((forbidden n p).card : ℝ) / p)) -
       (1+2*(FareyBrun.blockCount z : ℝ))*((z:ℝ)^1616)^2 ≤
-      (((siftedPairs (Nat.primesLE z) n).filter (· ≤ t)).card : ℝ) := by
+      ((boxPairs n A t z).card : ℝ) := by
   classical
-  have h := brun_four_residues z (t+1) 200 hz (forbidden n) (fun _ => Finset.sdiff_subset)
-    (forbidden_four n) (fun p hp => forbidden_fraction hn (Nat.mem_primesLE.mp hp).2)
+  let F := fun p => translateRoots A p (forbidden n p)
+  have hd (p : ℕ) (hp : p ∈ Nat.primesLE z) : (F p).card = (forbidden n p).card :=
+    translate_card A p _ (Nat.mem_primesLE.mp hp).2.pos Finset.sdiff_subset
+  have h := brun_four_residues z (t+1) 200 hz F
+    (fun p => translate_subset A p _ Finset.sdiff_subset)
+    (fun p => Finset.card_image_le.trans (forbidden_four n p))
+    (fun p hp => by rw [hd p hp]; exact forbidden_fraction hn (Nat.mem_primesLE.mp hp).2)
+  have heuler : (∏ p ∈ Nat.primesLE z, (1-((F p).card:ℝ)/p)) =
+      ∏ p ∈ Nat.primesLE z, (1-((forbidden n p).card:ℝ)/p) :=
+    Finset.prod_congr rfl (fun p hp => by rw [hd p hp])
+  dsimp only at h
+  rw [heuler] at h
   let E := ∏ p ∈ Nat.primesLE z, (1 - ((forbidden n p).card : ℝ) / p)
   have hE : 0 ≤ E := by
     apply Finset.prod_nonneg
@@ -1697,18 +1752,20 @@ private theorem truncated_pairs_brun (n t z : ℕ) (ht : t ≤ n) (hn : n % 6 = 
     apply sub_nonneg.mpr
     apply (div_le_one hpos).mpr
     exact_mod_cast ((Finset.card_le_card (Finset.sdiff_subset : forbidden n p ⊆ Finset.range p)).trans_eq (Finset.card_range p))
-  have hsub : ((Finset.range (t+1)).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ forbidden n p)) ⊆
-      (siftedPairs (Nat.primesLE z) n).filter (· ≤ t) := by
+  have hsub : ((Finset.range (t+1)).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ F p)) ⊆
+      boxPairs n A t z := by
     intro a ha
     obtain ⟨hr,hf⟩ := Finset.mem_filter.mp ha
     have hn' := Finset.mem_range.mp hr
-    refine Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (by omega), ?_⟩,by omega⟩
+    refine Finset.mem_filter.mpr ⟨hr,Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (by omega), ?_⟩⟩
     intro p hp
     apply avoids_of_allowed (by omega)
     by_contra hbad
-    exact hf p hp (Finset.mem_sdiff.mpr ⟨Finset.mem_range.mpr (Nat.mod_lt _ (Nat.mem_primesLE.mp hp).2.pos),hbad⟩)
-  have hcard : ((((Finset.range (t+1)).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ forbidden n p)).card) : ℝ) ≤
-      (((siftedPairs (Nat.primesLE z) n).filter (· ≤ t)).card : ℝ) := by exact_mod_cast Finset.card_le_card hsub
+    apply hf p hp
+    apply (translate_mem A p a _ (Nat.mem_primesLE.mp hp).2.pos Finset.sdiff_subset).mpr
+    exact Finset.mem_sdiff.mpr ⟨Finset.mem_range.mpr (Nat.mod_lt _ (Nat.mem_primesLE.mp hp).2.pos),hbad⟩
+  have hcard : ((((Finset.range (t+1)).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ F p)).card) : ℝ) ≤
+      ((boxPairs n A t z).card : ℝ) := by exact_mod_cast Finset.card_le_card hsub
   have hbase := mul_le_mul_of_nonneg_left brun_constant (show 0 ≤ ((t+1 : ℕ):ℝ)*E by positivity)
   change ((t+1 : ℕ):ℝ)*E*(1-brunLoss 200*Real.exp (brunLoss 200)) - _ ≤ _ at h
   norm_num only [Nat.reduceAdd,Nat.reduceMul,Nat.cast_pow] at h
@@ -1719,8 +1776,11 @@ theorem sifted_pairs_brun (n z : ℕ) (hn : n % 6 = 4) (hz : 2 ≤ z) :
     ((n+1:ℕ):ℝ)/2 * (∏ p ∈ Nat.primesLE z, (1 - ((forbidden n p).card : ℝ) / p)) -
       (1+2*(FareyBrun.blockCount z : ℝ))*((z:ℝ)^1616)^2 ≤
       ((siftedPairs (Nat.primesLE z) n).card : ℝ) := by
-  refine (truncated_pairs_brun n n z le_rfl hn hz).trans ?_
-  exact_mod_cast Finset.card_le_card (Finset.filter_subset _ _)
+  refine (box_pairs_brun n 0 n z (by omega) hn hz).trans ?_
+  have hs : boxPairs n 0 n z ⊆ siftedPairs (Nat.primesLE z) n := by
+    intro a ha
+    simpa only [Nat.zero_add] using (Finset.mem_filter.mp ha).2
+  exact_mod_cast Finset.card_le_card hs
 
 private noncomputable def basicFactor (p : ℕ) : ℝ :=
   if p ≤ 4 then 1/5 else ((p:ℝ)-4)/p
@@ -2184,23 +2244,23 @@ private theorem four_prime_euler_floor (n z : ℕ) (hn : n % 6 = 4) (hz : 4 ≤ 
       nlinarith only [pow_pos hB 4]
     _ ≤ _ := mul_le_mul h23 hBnd (by positivity) (by linarith only [h23])
 
-private theorem truncated_log_floor (n t z : ℕ) (ht : t ≤ n) (hn : n % 6 = 4) (hz : 4 ≤ z) :
+private theorem box_log_floor (n A t z : ℕ) (ht : A+t ≤ n) (hn : n % 6 = 4) (hz : 4 ≤ z) :
     ((t+1:ℕ):ℝ)/(200000*(1+4*Real.log z)^4) -
       (1+2*(FareyBrun.blockCount z:ℝ))*((z:ℝ)^1616)^2 ≤
-      (((siftedPairs (Nat.primesLE z) n).filter (· ≤ t)).card:ℝ) := by
+      ((boxPairs n A t z).card:ℝ) := by
   have h := mul_le_mul_of_nonneg_left (four_prime_euler_floor n z hn hz)
     (show 0 ≤ ((t+1:ℕ):ℝ)/2 by positivity)
-  refine le_trans ?_ (truncated_pairs_brun n t z ht hn (by omega))
+  refine le_trans ?_ (box_pairs_brun n A t z ht hn (by omega))
   apply sub_le_sub_right
   convert h using 1
   rw [div_mul_eq_div_div]
   ring
 
 -- At a power cutoff the rounding costs are absorbed uniformly in the target.
-theorem power_cutoff_log_floor (n t z : ℕ) (ht : t ≤ n) (hn : n % 6 = 4) (hz : 4 ≤ z)
+theorem power_cutoff_log_floor (n A t z : ℕ) (ht : A+t ≤ n) (hn : n % 6 = 4) (hz : 4 ≤ z)
     (hsize : z^4000 ≤ t+1) :
     ((t+1:ℕ):ℝ)/(400000*(1+4*Real.log z)^4) ≤
-      (((siftedPairs (Nat.primesLE z) n).filter (· ≤ t)).card:ℝ) := by
+      ((boxPairs n A t z).card:ℝ) := by
   let B := 1+4*Real.log (z:ℝ)
   let E := (1+2*(FareyBrun.blockCount z:ℝ))*((z:ℝ)^1616)^2
   have hz' : (4:ℝ) ≤ z := by exact_mod_cast hz
@@ -2237,7 +2297,7 @@ theorem power_cutoff_log_floor (n t z : ℕ) (ht : t ≤ n) (hn : n % 6 = 4) (hz
   have hd : 0 < 400000*B^4 := by positivity
   have he : E ≤ ((t+1:ℕ):ℝ)/(400000*B^4) :=
     (le_div_iff₀ hd).mpr (by simpa only [mul_comm E] using hb)
-  have hl := truncated_log_floor n t z ht hn hz
+  have hl := box_log_floor n A t z ht hn hz
   change ((t+1:ℕ):ℝ)/(200000*B^4) - E ≤ _ at hl
   change ((t+1:ℕ):ℝ)/(400000*B^4) ≤ _
   apply le_trans _ hl
@@ -2359,5 +2419,121 @@ theorem arithmetic_lag_upper (U d w z y N : ℕ) (c : ℝ)
   change |∑ a ∈ R, u a*u (a+d)| ≤ _
   refine (Finset.abs_sum_le_sum_abs _ _).trans (hsum.trans ?_)
   linarith only [mul_le_mul_of_nonneg_right hsmall' (sq_nonneg (5+c)),mul_le_mul_of_nonneg_right hBr (sq_nonneg (5+c))]
+
+private theorem squareError_box {N z A B t : ℕ} (ht : 0 < t) (htz : t ≤ z)
+    (hsize : t^4 ≤ B) (hN : N ≤ 4*B^2) (f : ℕ → ℕ)
+    (hI : ∀ i ≤ B, f i+2 ∈ Finset.Icc A (A+B))
+    (hi : Set.InjOn f (Finset.range (B+1) : Set ℕ)) :
+    ∑ i ∈ Finset.range (B+1), squareError N z (f i) ≤ (50*(B/t):ℕ) := by
+  classical
+  let P := (Finset.range (B+1)).filter fun i => f i+2 ∈ largeSquares N z
+  have hsub : P.card ≤ ((Finset.Icc A (A+B)) ∩ largeSquares N z).card := by
+    apply Finset.card_le_card_of_injOn (fun i => f i+2)
+    · intro i hi
+      have ⟨hr,h⟩ := Finset.mem_filter.mp hi
+      exact Finset.mem_inter.mpr ⟨hI i (Nat.le_of_lt_succ (Finset.mem_range.mp hr)),h⟩
+    · intro i h j g e
+      exact hi (Finset.mem_filter.mp h).1 (Finset.mem_filter.mp g).1 (Nat.add_right_cancel e)
+  calc
+    _ = (P.card:ℝ) := by simp [squareError,P]
+    _ ≤ _ := by exact_mod_cast hsub.trans (square_tail_short A B N z t ht htz hsize hN)
+
+def boxMix (n A B : ℕ) (u v : ℕ → ℝ) : ℝ :=
+  ∑ i ∈ Finset.range (B+1), u (A+i)*v (n-(A+i))
+
+-- Both summands range over translated intervals of length B.
+theorem chen_box_comparison (n A B N z y t : ℕ) (c : ℝ) (M : ℕ → ℝ)
+    (hA : A+B ≤ n) (hM : ∀ p, 0 ≤ M p ∧ M p ≤ c)
+    (ht : 0 < t) (htz : t ≤ z) (hsize : t^4 ≤ B) (hN : N ≤ 4*B^2)
+    (hcut : N < (z+1)*y^3) :
+    let e := fun p => chenMinorant N z y p - M p
+    boxMix n A B M M + boxMix n A B e chenIndicator + boxMix n A B M e ≤
+      boxMix n A B chenIndicator chenIndicator + (1+c)*(50*(B/t):ℕ) := by
+  classical
+  let C := chenIndicator
+  let S := chenMinorant N z y
+  let E := squareError N z
+  let P := Finset.range (B+1)
+  have hC (p : ℕ) : 0 ≤ C p ∧ C p ≤ 1 := by dsimp [C,chenIndicator]; split <;> norm_num
+  have hE (p : ℕ) : 0 ≤ E p := by dsimp [E,squareError]; split <;> norm_num
+  have hpoint (i : ℕ) :
+      M (A+i)*M (n-(A+i)) + (S (A+i)-M (A+i))*C (n-(A+i)) + M (A+i)*(S (n-(A+i))-M (n-(A+i))) ≤
+        C (A+i)*C (n-(A+i)) + E (A+i) + c*E (n-(A+i)) := by
+    let a := A+i
+    let b := n-a
+    have h₁ := mul_le_mul_of_nonneg_right (chenMinorant_le N z y a hcut) (hC b).1
+    have h₂ := mul_le_mul_of_nonneg_left (chenMinorant_le N z y b hcut) (hM a).1
+    have h₃ := mul_le_mul_of_nonneg_left (hC b).2 (hE a)
+    have h₄ := mul_le_mul_of_nonneg_right (hM a).2 (hE b)
+    change M a*M b + (S a-M a)*C b + M a*(S b-M b) ≤ C a*C b + E a + c*E b
+    change S a*C b ≤ (C a+E a)*C b at h₁
+    change M a*S b ≤ M a*(C b+E b) at h₂
+    linarith only [h₁,h₂,h₃,h₄]
+  have hf := squareError_box (N := N) (A := A+2) ht htz hsize hN (fun i => A+i)
+    (fun i hi => Finset.mem_Icc.mpr ⟨by omega,by omega⟩) (fun _ _ _ _ he => Nat.add_left_cancel he)
+  have hr := squareError_box (N := N) (A := n-(A+B)+2) ht htz hsize hN (fun i => n-(A+i))
+    (fun i hi => Finset.mem_Icc.mpr ⟨by omega,by omega⟩) (by
+      intro a ha b hb he
+      have h₁ := Finset.mem_range.mp ha
+      have h₂ := Finset.mem_range.mp hb
+      change n-(A+a) = n-(A+b) at he
+      omega)
+  have hs := Finset.sum_le_sum (s := P) (fun i _ => hpoint i)
+  simp only [Finset.sum_add_distrib, ←Finset.mul_sum] at hs
+  change (∑ i ∈ P, M (A+i)*M (n-(A+i))) + (∑ i ∈ P, (S (A+i)-M (A+i))*C (n-(A+i))) +
+      (∑ i ∈ P, M (A+i)*(S (n-(A+i))-M (n-(A+i)))) ≤ (∑ i ∈ P, C (A+i)*C (n-(A+i))) + _
+  change ∑ i ∈ P, E (A+i) ≤ ((50*(B/t):ℕ):ℝ) at hf
+  change ∑ i ∈ P, E (n-(A+i)) ≤ ((50*(B/t):ℕ):ℝ) at hr
+  linarith only [hs,hf,mul_le_mul_of_nonneg_left hr ((hM 0).1.trans (hM 0).2)]
+
+private theorem box_model_pairs (n A B w : ℕ) (hA : A+B ≤ n) (c : ℝ) :
+    boxMix n A B (sieveModel w c) (sieveModel w c) = c^2*((boxPairs n A B w).card:ℝ) := by
+  classical
+  unfold boxMix boxPairs
+  rw [Finset.card_filter]
+  push_cast
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro i hi
+  have hle : A+i < n+1 := by have := Finset.mem_range.mp hi; omega
+  have he : A+i ∈ siftedPairs (Nat.primesLE w) n ↔ survives w (A+i) ∧ survives w (n-(A+i)) := by
+    simp only [siftedPairs,Finset.mem_filter,Finset.mem_range,hle,true_and]
+    constructor
+    · exact fun h => ⟨fun r hr => ⟨(h r hr).1,(h r hr).2.1⟩,fun r hr => (h r hr).2.2⟩
+    · exact fun ⟨h,g⟩ r hr => ⟨(h r hr).1,(h r hr).2,g r hr⟩
+  by_cases h : survives w (A+i) <;> by_cases g : survives w (n-(A+i)) <;>
+    simp [sieveModel,he,h,g,sq]
+
+-- A genuinely exceptional target forces a signed discrepancy in every admissible summand interval.
+theorem exception_box_deficit (X H n A B N z y w t : ℕ) (c : ℝ) (hn : n ∈ exceptions X H)
+    (hA : A+B ≤ n) (hw : 4 ≤ w) (hscale : w^4000 ≤ B+1) (hc : 0 ≤ c)
+    (ht : 0 < t) (htz : t ≤ z) (hsize : t^4 ≤ B) (hN : N ≤ 4*B^2)
+    (hcut : N < (z+1)*y^3) :
+    let M := sieveModel w c
+    let e := fun p => chenMinorant N z y p - M p
+    c^2*(((B+1:ℕ):ℝ)/(400000*(1+4*Real.log w)^4)) - (1+c)*(50*(B/t):ℕ) ≤
+      -(boxMix n A B e chenIndicator + boxMix n A B M e) := by
+  classical
+  let M := sieveModel w c
+  let e := fun p => chenMinorant N z y p - M p
+  have ⟨_,hn6,hnc⟩ := Finset.mem_filter.mp hn
+  have hz₀ : boxMix n A B chenIndicator chenIndicator = 0 := by
+    apply Finset.sum_eq_zero
+    intro i hi
+    have hle : A+i ≤ n := by have := Finset.mem_range.mp hi; omega
+    by_cases h : chen (A+i)
+    · have hh : ¬chen (n-(A+i)) := fun hh => hnc ⟨A+i,n-(A+i),h,hh,Nat.add_sub_of_le hle⟩
+      simp [chenIndicator,hh]
+    · simp [chenIndicator,h]
+  have hb := mul_le_mul_of_nonneg_left (power_cutoff_log_floor n A B w hA hn6 hw hscale) (sq_nonneg c)
+  rw [←box_model_pairs n A B w hA c] at hb
+  have hm (p : ℕ) : 0 ≤ M p ∧ M p ≤ c := by dsimp [M,sieveModel]; split <;> simp [hc]
+  have h := chen_box_comparison n A B N z y t c M hA hm ht htz hsize hN hcut
+  change boxMix n A B M M + boxMix n A B e chenIndicator + boxMix n A B M e ≤
+    boxMix n A B chenIndicator chenIndicator + (1+c)*(50*(B/t):ℕ) at h
+  rw [hz₀] at h
+  change _ ≤ -(boxMix n A B e chenIndicator + boxMix n A B M e)
+  change _ ≤ boxMix n A B M M at hb
+  linarith only [hb,h]
 
 end Conjectures.Goldbach.ChenWindow
