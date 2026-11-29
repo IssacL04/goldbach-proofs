@@ -7014,6 +7014,178 @@ theorem chen_sixth_harmonics {J U n : ℕ} [NeZero J] (hJ : 6∣J) (hU : U<J)
   have hsq := pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg _) (sq_nonneg _)) hcount 2
   linarith only [hsq,mul_le_mul_of_nonneg_right h (show 0≤(Real.log ((U+2:ℕ):ℝ))^4 by positivity)]
 
+-- On the support of the second von Mangoldt function, at most two distinct
+-- primes can contribute square divisors. This makes a quadratic cutoff exact.
+private theorem second_prime_support {m : ℕ} (hm : 0 < secondMangoldt m) :
+    m.primeFactors.card ≤ 2 := by
+  have one {k : ℕ} (h : IsPrimePow k) : k.primeFactors.card=1 := by
+    obtain ⟨p,e,hp,he,rfl⟩ := (isPrimePow_nat_iff k).mp h
+    simp [Nat.primeFactors_prime_pow he.ne' hp]
+  by_cases h : IsPrimePow m
+  · rw [one h]; decide
+  simp only [secondMangoldt,ArithmeticFunction.vonMangoldt_eq_zero_iff.mpr h,zero_mul,zero_add] at hm
+  obtain ⟨d,hd,hpos⟩ := (Finset.sum_pos_iff_of_nonneg (fun d _ => mul_nonneg
+    (ArithmeticFunction.vonMangoldt_nonneg (n:=d)) (ArithmeticFunction.vonMangoldt_nonneg (n:=m/d)))).mp hm
+  obtain ⟨hdv,hm₀⟩ := Nat.mem_divisors.mp hd
+  have hd₀ := Nat.pos_of_dvd_of_pos hdv (Nat.pos_of_ne_zero hm₀)
+  have hq₀ := Nat.div_pos (Nat.le_of_dvd (Nat.pos_of_ne_zero hm₀) hdv) hd₀
+  have h₁ := one (ArithmeticFunction.vonMangoldt_pos_iff.mp (pos_of_mul_pos_left hpos ArithmeticFunction.vonMangoldt_nonneg))
+  have h₂ := one (ArithmeticFunction.vonMangoldt_pos_iff.mp (pos_of_mul_pos_right hpos ArithmeticFunction.vonMangoldt_nonneg))
+  have hu := Finset.card_union_le d.primeFactors (m/d).primeFactors
+  rw [←Nat.primeFactors_mul hd₀.ne' hq₀.ne',Nat.mul_div_cancel' hdv,h₁,h₂] at hu
+  exact hu
+
+private def properSquarePrimes (R m : ℕ) : Finset ℕ :=
+  (Nat.primesLE R).filter fun r => r^2 ∣ m ∧ r^2 < m
+
+private theorem properSquarePrimes_empty {R m : ℕ} (hm : squarefreeOrPrimeSquare m) :
+    properSquarePrimes R m = ∅ := by
+  apply Finset.eq_empty_iff_forall_notMem.mpr
+  intro r hr
+  obtain ⟨hr,hdiv,hlt⟩ := Finset.mem_filter.mp hr
+  have hp := (Nat.mem_primesLE.mp hr).2
+  have hdvd : r ∣ m := (dvd_pow_self r (by decide : 2≠0)).trans hdiv
+  rcases hm with hs | ⟨q,hq,he⟩
+  · exact Nat.squarefree_iff_prime_squarefree.mp hs r hp (by simpa only [sq] using hdiv)
+  · rw [←he] at hdvd
+    have hrq : r ∣ q := (hp.dvd_mul.mp hdvd).elim id id
+    have heq := (Nat.prime_dvd_prime_iff_eq hp hq).mp hrq
+    rw [heq,sq,he] at hlt
+    exact (lt_irrefl _ hlt)
+
+private theorem properSquarePrimes_tail {N R m : ℕ} (hm : 0 < m) (hN : m ≤ N)
+    (h : ¬squarefreeOrPrimeSquare m) (he : properSquarePrimes R m=∅) : m∈largeSquares N R := by
+  have hs : ¬Squarefree m := fun hs => h (Or.inl hs)
+  simp only [Nat.squarefree_iff_prime_squarefree,not_forall,not_not] at hs
+  obtain ⟨r,hr,hd⟩ := hs
+  have hd' : r^2 ∣ m := by simpa only [sq] using hd
+  have hlt : r^2 < m := lt_of_le_of_ne (Nat.le_of_dvd hm hd') (fun e => h (Or.inr ⟨r,hr,by simpa only [sq] using e⟩))
+  have hrR : R < r := by
+    by_contra! hh
+    have hmem : r∈properSquarePrimes R m := Finset.mem_filter.mpr ⟨Nat.mem_primesLE.mpr ⟨hh,hr⟩,hd',hlt⟩
+    simp [he] at hmem
+  have hrm := Nat.le_of_dvd hm ((dvd_pow_self r (by decide : 2≠0)).trans hd')
+  exact Finset.mem_filter.mpr ⟨Finset.mem_Icc.mpr ⟨hm,hN⟩,r,Finset.mem_Icc.mpr ⟨hrR,hrm.trans hN⟩,hd'⟩
+
+private noncomputable def selbergSquarePolynomial (N R p : ℕ) : ℝ :=
+  let m := p+2
+  let c : ℝ := (properSquarePrimes R m).card
+  if m ≤ N then normalizedLambda p * (secondMangoldt m / (Real.log m)^2) * ((1-c)*(2-c)/2) else 0
+
+private theorem squarePolynomial_cut (N R p : ℕ) :
+    selbergSquarePolynomial N R p = if p+2 ≤ N ∧ properSquarePrimes R (p+2)=∅ then
+      normalizedLambda p * (secondMangoldt (p+2) / (Real.log ((p+2:ℕ):ℝ))^2) else 0 := by
+  classical
+  unfold selbergSquarePolynomial
+  dsimp only
+  generalize hm₀ : p+2=m
+  have hm : 0 < m := by omega
+  by_cases hN : m ≤ N
+  · rw [ite_eq_left hN]
+    by_cases he : properSquarePrimes R m=∅
+    · simp [he,hN]
+    · rw [ite_eq_right (fun h => he h.2)]
+      by_cases hz : secondMangoldt m=0
+      · simp [hz]
+      · have hsub : properSquarePrimes R m ⊆ m.primeFactors := by
+          intro r hr
+          obtain ⟨hpr,hd,_⟩ := Finset.mem_filter.mp hr
+          exact Nat.mem_primeFactors.mpr ⟨(Nat.mem_primesLE.mp hpr).2,(dvd_pow_self r (by decide : 2≠0)).trans hd,hm.ne'⟩
+        have hc := (Finset.card_le_card hsub).trans (second_prime_support (lt_of_le_of_ne (second_bounds hm).1 (Ne.symm hz)))
+        have hl := Finset.card_pos.mpr (Finset.nonempty_iff_ne_empty.mpr he)
+        have hval : (properSquarePrimes R m).card=1 ∨ (properSquarePrimes R m).card=2 := by omega
+        rcases hval with h₁ | h₂
+        · simp [h₁]
+        · simp [h₂]
+  · simp [hN]
+
+-- Two Möbius divisor sums and prime-square congruences give the full weight.
+theorem chen_square_polynomial_divisors (N R p : ℕ) :
+    let m := p+2
+    let c := ∑ r ∈ Nat.primesLE R, if r^2 ∣ m ∧ r^2 < m then (1:ℝ) else 0
+    selbergSquarePolynomial N R p = if m ≤ N then
+      (-(∑ d ∈ p.divisors, (ArithmeticFunction.moebius d:ℝ)*Real.log d)/Real.log p) *
+      ((∑ e ∈ m.divisors, (ArithmeticFunction.moebius e:ℝ)*(Real.log ((m/e:ℕ):ℝ))^2)/(Real.log m)^2) *
+      ((1-c)*(2-c)/2) else 0 := by
+  classical
+  intro m c
+  have hlambda : -(∑ d ∈ p.divisors, (ArithmeticFunction.moebius d:ℝ)*Real.log d)=ArithmeticFunction.vonMangoldt p := by
+    have h := ArithmeticFunction.sum_moebius_mul_log_eq (n:=p)
+    change (∑ d ∈ p.divisors, (ArithmeticFunction.moebius d:ℝ)*Real.log d)= -ArithmeticFunction.vonMangoldt p at h
+    rw [h,neg_neg]
+  have hc : c=((properSquarePrimes R m).card:ℝ) := by simp only [c,Finset.sum_boole,properSquarePrimes]
+  rw [hlambda,←second_mangoldt_divisors,hc]
+  rfl
+
+private theorem squarePolynomial_comparison (N R p : ℕ) :
+    selbergChen N p ≤ selbergSquarePolynomial N R p ∧ selbergSquarePolynomial N R p ≤ 1 ∧
+    selbergSquarePolynomial N R p ≤ selbergChen N p + squareError N R p := by
+  classical
+  rw [squarePolynomial_cut]
+  have hE : 0 ≤ squareError N R p := by unfold squareError; split <;> norm_num
+  by_cases hs : p+2 ≤ N ∧ squarefreeOrPrimeSquare (p+2)
+  · rw [ite_eq_left ⟨hs.1,properSquarePrimes_empty hs.2⟩,←show selbergChen N p = _ from ite_eq_left hs]
+    exact ⟨le_rfl,(selbergChen_bounds _ _).2,le_add_of_nonneg_right hE⟩
+  · rw [show selbergChen N p=0 from ite_eq_right hs]
+    split
+    · rename_i hg
+      have htail := properSquarePrimes_tail (by omega : 0 < p+2) hg.1 (fun h => hs ⟨hg.1,h⟩) hg.2
+      rw [squareError,ite_eq_left htail,zero_add]
+      have h := second_bounds (by omega : 0 < p+2)
+      have hlog := Real.log_pos (by exact_mod_cast (show 1 < p+2 by omega) : (1:ℝ) < ((p+2:ℕ):ℝ))
+      have hb := (mul_le_of_le_one_right (normalizedLambda_bounds p).1 ((div_le_one (sq_pos_of_pos hlog)).mpr h.2)).trans (normalizedLambda_bounds p).2
+      exact ⟨mul_nonneg (normalizedLambda_bounds p).1 (div_nonneg h.1 (sq_nonneg _)),hb,hb⟩
+    · simpa only [zero_add] using (show (0:ℝ) ≤ 0 ∧ (0:ℝ) ≤ 1 ∧ 0 ≤ squareError N R p from ⟨le_rfl,zero_le_one,hE⟩)
+
+-- Both copies of the full divisor weight can be truncated at once. The bound
+-- holds at each target, so no exceptional starting points are introduced.
+theorem chen_square_polynomial_error (n N R : ℕ) (hR : 0 < R) :
+    pairWeight (selbergChen N) n ≤ pairWeight (selbergSquarePolynomial N R) n ∧
+    pairWeight (selbergSquarePolynomial N R) n ≤ pairWeight (selbergChen N) n + (2*(N/R):ℕ) := by
+  classical
+  let F := selbergChen N
+  let G := selbergSquarePolynomial N R
+  let E := squareError N R
+  let I := Finset.range (n+1)
+  have hpt (a : ℕ) : G a*G (n-a) ≤ F a*F (n-a)+E a+E (n-a) := by
+    have ha := squarePolynomial_comparison N R a
+    have hb := squarePolynomial_comparison N R (n-a)
+    have h₁ := mul_le_mul_of_nonneg_right (show G a-F a ≤ E a by dsimp only [G,F,E]; linarith only [ha.2.2])
+      ((selbergChen_bounds N (n-a)).1.trans hb.1)
+    have h₂ := mul_le_of_le_one_right (show 0 ≤ E a by dsimp [E,squareError]; split <;> norm_num) hb.2.1
+    have h₃ := mul_le_mul_of_nonneg_left (show G (n-a)-F (n-a) ≤ E (n-a) by dsimp only [G,F,E]; linarith only [hb.2.2]) (selbergChen_bounds N a).1
+    have h₄ := mul_le_of_le_one_left (show 0 ≤ E (n-a) by dsimp [E,squareError]; split <;> norm_num) (selbergChen_bounds N a).2
+    change (G a-F a)*G (n-a) ≤ _ at h₁
+    change _ ≤ E a at h₂
+    change F a*(G (n-a)-F (n-a)) ≤ _ at h₃
+    change _ ≤ E (n-a) at h₄
+    dsimp only [G,F,E] at *
+    linarith only [h₁,h₂,h₃,h₄]
+  have hsum := Finset.sum_le_sum (s:=I) fun a _ => hpt a
+  simp only [Finset.sum_add_distrib] at hsum
+  have h₁ : ∑ a ∈ I, E a ≤ ((largeSquares N R).card:ℝ) := squareError_sum id (fun _ _ _ _ h => h)
+  have h₂ : ∑ a ∈ I, E (n-a) ≤ ((largeSquares N R).card:ℝ) := by
+    apply squareError_sum
+    intro a ha b hb he
+    have := Finset.mem_range.mp ha
+    have := Finset.mem_range.mp hb
+    change n-a=n-b at he
+    omega
+  have h₃ : ((largeSquares N R).card:ℝ) ≤ ((N/R:ℕ):ℝ) := by exact_mod_cast largeSquares_card N R hR
+  change pairWeight G n ≤ pairWeight F n + _ + _ at hsum
+  constructor
+  · exact Finset.sum_le_sum (fun a _ => mul_le_mul (squarePolynomial_comparison N R a).1
+      (squarePolynomial_comparison N R (n-a)).1 (selbergChen_bounds N _).1
+      ((selbergChen_bounds N _).1.trans (squarePolynomial_comparison N R a).1))
+  · push_cast
+    change pairWeight G n ≤ pairWeight F n + _
+    linarith only [hsum,h₁,h₂,h₃]
+
+theorem chen_square_polynomial_full {X H n : ℕ} (hn : n∈exceptions X H) (N R : ℕ) (hR : 0 < R) :
+    pairWeight (selbergSquarePolynomial N R) n ≤ (2*n.sqrt*Nat.log 2 n + 2*(N/R) : ℕ) := by
+  rw [Nat.cast_add]
+  exact (chen_square_polynomial_error n N R hR).2.trans (add_le_add_left (chen_selberg_full hn N) _)
+
 end
 
 end Conjectures.Goldbach.ChenWindow
