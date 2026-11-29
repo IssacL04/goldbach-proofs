@@ -12187,6 +12187,308 @@ private theorem joint_scale_constants : ∀ᶠ k : ℕ in atTop,
        _ ≤ (k:ℝ)^(1/2:ℝ)*(k:ℝ)^(1/2:ℝ) := mul_le_mul_of_nonneg_right hroot (by positivity)
        _ = _ := by rw [←Real.rpow_add hkR]; norm_num
 
+-- In every admissible window the middle frequencies of the complete mixed
+-- convolution have a power-saving exceptional set.
+theorem chen_square_window_full_weight : ∀ᶠ k : ℕ in atTop, ∀ A H N z y : ℕ,
+    k^1024≤A → A≤k^1040 → A≤H^2 → H≤A → A+H+2≤N → N<(z+1)^11 →
+    let d := A/2
+    let U := A+H+2
+    let M := U^2
+    let P := k^728
+    let b := Nat.clog 2 (k^32)
+    let keep := (jointGrid M).filter (fun r => ¬ (2^b≤r.den ∧ r.den≤P))
+    let F (i : Fin H) := ∑ m ∈ roughChenPrimes d, let n := A+i-m
+      (ArithmeticFunction.vonMangoldt n:ℂ)*(shiftedChenWeight N z y n:ℂ) -
+        jointProjection keep M (clippedLambda U) (clippedShift U N z y) n
+    (((univ : Finset (Fin H)).filter (fun i => ((d+1:ℕ):ℝ)/(k:ℝ)^8 < ‖F i‖)).card:ℝ) *
+      (k:ℝ)^16 ≤ H := by
+  classical
+  filter_upwards [joint_scale_constants] with k hconst
+  obtain ⟨hk,hlogk,hdiv⟩ := hconst
+  intro A H N z y hlo hhi hH hHA hN hcut d U M P b keep F
+  let T := (k:ℝ)/2
+  let s := (k:ℝ)^32
+  let L := ((d+1:ℕ):ℝ)/(k:ℝ)^16
+  let J := Icc b (Nat.log 2 P)
+  have hkp : 0<k := by omega
+  have hkR : (0:ℝ)<k := by exact_mod_cast hkp
+  have hk1 : 1≤k := by omega
+  have hP : 0<P := pow_pos hkp _
+  have hd : d≤A := Nat.div_le_self _ _
+  have hd2 : A≤2*(d+1) := by dsimp only [d]; omega
+  have hA : 2≤A := by
+    have h := Nat.pow_le_pow_right hkp (by decide : 1≤1024)
+    rw [pow_one] at h
+    omega
+  have hB : k^512≤H := by
+    apply (Nat.pow_le_pow_iff_left (by decide : 2≠0)).mp
+    rw [←pow_mul]
+    exact hlo.trans hH
+  have hbig : k^1023≤d+1 := by
+    apply Nat.le_of_mul_le_mul_left (c:=2) _ (by decide)
+    exact (Nat.mul_le_mul_right _ hk).trans ((show k*k^1023=k^1024 by ring).le.trans (hlo.trans hd2))
+  have hH' : s^2≤(H:ℝ) := by
+    dsimp only [s]; rw [←pow_mul]
+    exact_mod_cast (Nat.pow_le_pow_right hkp (by decide : 32*2≤512)).trans hB
+  have hN' : s^2≤((d+1:ℕ):ℝ) := by
+    dsimp only [s]; rw [←pow_mul]
+    exact_mod_cast (Nat.pow_le_pow_right hkp (by decide : 32*2≤1023)).trans hbig
+  have hmax : (P:ℝ)^2*s^2≤(H:ℝ)*((d+1:ℕ):ℝ) := by
+    have h' : (k^728)^2*(k^32)^2≤H*(d+1) := calc
+      _ = k^1520 := by ring
+      _ ≤ k^(512+1023) := Nat.pow_le_pow_right hkp (by decide)
+      _ = k^512*k^1023 := pow_add _ _ _
+      _ ≤ _ := Nat.mul_le_mul hB hbig
+    dsimp only [P,s]
+    exact_mod_cast h'
+  have hA4 : 4≤A := by
+    have h₁ := Nat.pow_le_pow_left hk 2
+    have h₂ := Nat.pow_le_pow_right hkp (by decide : 2≤1024)
+    omega
+  have hdA : d+2≤A := by dsimp only [d]; omega
+  have hU : U≤k^1042 := calc
+    _ ≤ 4*A := by dsimp only [U]; omega
+    _ ≤ k^2*k^1040 := Nat.mul_le_mul (show 4≤k^2 from Nat.pow_le_pow_left hk 2) hhi
+    _ = _ := by rw [←pow_add]
+  have hM : M≤k^2100 := (Nat.pow_le_pow_left hU 2).trans (by
+    rw [←pow_mul]; exact Nat.pow_le_pow_right hkp (by decide : 1042*2≤2100))
+  have hτ (l : ℕ) (hl : l∈Ioc 0 M) : (l.divisors.card:ℝ)≤T := by
+    have h := hdiv l ((Ioc_subset_Ioc_right hM) hl)
+    dsimp only [T]; linarith only [h]
+  have hsR : s≤(2:ℝ)^b := by
+    dsimp only [s,b]
+    exact_mod_cast Nat.le_pow_clog (by decide : 1<2) (k^32)
+  have he := full_weight_middle_window A H d P b N z y T s L hP hdA hN hcut
+    (by dsimp [T]; positivity) hτ (by dsimp [s]; positivity) (by dsimp [L]; positivity) hsR hH' hN' hmax
+  have hlogU := Real.log_le_log (by dsimp only [U]; positivity : (0:ℝ)<U)
+    (show (U:ℝ)≤(k:ℝ)^1042 by exact_mod_cast hU)
+  rw [Real.log_pow] at hlogU
+  change Real.log (U:ℝ)≤1042*Real.log (k:ℝ) at hlogU
+  have hlogM : Real.log (M:ℝ)≤2084*Real.log (k:ℝ) := by
+    dsimp only [M]; rw [Nat.cast_pow,Real.log_pow]
+    change 2*Real.log (U:ℝ) ≤ _
+    linarith only [hlogU]
+  have hlogP : Real.log (P:ℝ)=728*Real.log (k:ℝ) := by simp [P,Real.log_pow]
+  have hhm : (harmonic M:ℝ)≤k := (harmonic_le_one_add_log M).trans (by
+    linarith only [hlogM,hlogk,Real.log_natCast_nonneg k])
+  have hh2 : 1+(harmonic (P^2):ℝ)≤k := by
+    have hh := harmonic_le_one_add_log (P^2)
+    rw [Nat.cast_pow,Real.log_pow,hlogP] at hh
+    change (harmonic (P^2):ℝ)≤1+2*(728*Real.log (k:ℝ)) at hh
+    linarith only [hh,hlogk,Real.log_natCast_nonneg k]
+  have hlog2 : 1/2≤Real.log 2 := by
+    have hh := Real.one_sub_inv_le_log_of_pos (by norm_num : (0:ℝ)<2)
+    norm_num at hh ⊢
+    exact hh
+  have hJ : (J.card:ℝ)≤k := by
+    have hh := Real.log_le_log (by positivity : (0:ℝ)<2^(Nat.log 2 P))
+      (show (2:ℝ)^(Nat.log 2 P)≤P by exact_mod_cast Nat.pow_log_le_self 2 hP.ne')
+    rw [Real.log_pow,hlogP] at hh
+    have hcard : J.card≤Nat.log 2 P+1 := by dsimp only [J]; rw [Nat.card_Icc]; omega
+    linarith only [show (J.card:ℝ)≤(Nat.log 2 P:ℝ)+1 by exact_mod_cast hcard,hh,
+      mul_le_mul_of_nonneg_left hlog2 (Nat.cast_nonneg (Nat.log 2 P) (α:=ℝ)),hlogk,Real.log_natCast_nonneg k]
+  let B := (Real.log U*121)*(2*T)*(harmonic M:ℝ)
+  have hhn (m : ℕ) : 0≤(harmonic m:ℝ) := by
+    rw [harmonic_eq_sum_Icc,Rat.cast_sum]
+    exact sum_nonneg (fun _ _ => by simp only [Rat.cast_inv,Rat.cast_natCast]; positivity)
+  have h0 := Real.log_natCast_nonneg U
+  have hB0 : 0≤B := by dsimp only [B,T]; have := hhn M; positivity
+  have hprod : 2*(B*(1+(harmonic (P^2):ℝ)))≤(k:ℝ)^4 := calc
+    _ = (242*Real.log U)*(2*T)*(harmonic M:ℝ)*(1+(harmonic (P^2):ℝ)) := by dsimp only [B]; ring
+    _ ≤ (k:ℝ)*k*k*k := by
+      have h₁ : 242*Real.log U≤k := by linarith only [hlogU,hlogk,Real.log_natCast_nonneg k]
+      have h₂ : 2*T≤(k:ℝ) := by dsimp only [T]; linarith
+      have h₃ := hhn M
+      have h₄ := hhn (P^2)
+      gcongr
+    _ = _ := by ring
+  have hpow := pow_le_pow_left₀ (show 0≤2*(B*(1+(harmonic (P^2):ℝ))) by have := hhn (P^2); positivity) hprod 2
+  have hJ' : (J.card:ℝ)≤(k:ℝ)^8 := hJ.trans (by exact_mod_cast (show k≤k^8 by
+    simpa only [pow_one] using Nat.pow_le_pow_right hkp (by decide : 1≤8)))
+  let E := univ.filter (fun i : Fin H => (J.card:ℝ)*L < ‖F i‖)
+  let G := univ.filter (fun i : Fin H => ((d+1:ℕ):ℝ)/(k:ℝ)^8 < ‖F i‖)
+  have hsub : G⊆E := by
+    intro i hi
+    apply mem_filter.mpr ⟨mem_univ _,?_⟩
+    apply lt_of_le_of_lt _ (mem_filter.mp hi).2
+    calc (J.card:ℝ)*L ≤ (k:ℝ)^8*L := mul_le_mul_of_nonneg_right hJ' (by dsimp [L]; positivity)
+         _ = _ := by dsimp only [L]; field_simp <;> ring
+  change (E.card:ℝ)*L^2*s^2 ≤ 4*(J.card:ℝ)*(H:ℝ)*(B*(1+(harmonic (P^2):ℝ))*((d+1:ℕ):ℝ))^2 at he
+  have hRH : 4*(J.card:ℝ)*(H:ℝ)*(B*(1+(harmonic (P^2):ℝ))*((d+1:ℕ):ℝ))^2 ≤
+      (H:ℝ)*((d+1:ℕ):ℝ)^2*(k:ℝ)^16 := calc
+    _ = (H:ℝ)*((d+1:ℕ):ℝ)^2*((J.card:ℝ)*(2*(B*(1+(harmonic (P^2):ℝ))))^2) := by ring
+    _ ≤ (H:ℝ)*((d+1:ℕ):ℝ)^2*((k:ℝ)^8*((k:ℝ)^4)^2) := by gcongr
+    _ = _ := by ring
+  have heq : L^2*s^2 = ((d+1:ℕ):ℝ)^2*(k:ℝ)^32 := by dsimp only [L,s]; field_simp <;> ring
+  have hdpos : (0:ℝ)<((d+1:ℕ):ℝ) := by positivity
+  change (G.card:ℝ)*(k:ℝ)^16≤H
+  apply le_of_mul_le_mul_right (a:=((d+1:ℕ):ℝ)^2*(k:ℝ)^16) _ (by positivity)
+  have hcard : (G.card:ℝ)≤(E.card:ℝ) := by exact_mod_cast card_le_card hsub
+  rw [mul_assoc (E.card:ℝ),heq] at he
+  calc _ = (G.card:ℝ)*(((d+1:ℕ):ℝ)^2*(k:ℝ)^32) := by ring
+       _ ≤ (E.card:ℝ)*(((d+1:ℕ):ℝ)^2*(k:ℝ)^32) := mul_le_mul_of_nonneg_right hcard (by positivity)
+       _ ≤ _ := (he.trans hRH).trans_eq (by ring)
+
+private theorem scale_all_starts (T : ℕ) : ∀ᶠ A : ℕ in atTop, ∃ j : ℕ,
+    let k := 2^j
+    T≤k ∧ 2≤k ∧ k^1024≤A ∧ A≤k^1040 := by
+  let t := max 64 T
+  filter_upwards [eventually_ge_atTop (2^(1024*t))] with A hA
+  have hpos : 0<A := (pow_pos (by decide : 0<2) _).trans_le hA
+  let u := Nat.log 2 A
+  let j := u/1024
+  let k := 2^j
+  have ht : t≤j := (Nat.le_div_iff_mul_le (by decide : 0<1024)).mpr (by
+    rw [mul_comm]; exact (Nat.le_log_iff_pow_le (by decide : 1<2) hpos.ne').mpr hA)
+  have hj : 64≤j := (le_max_left _ _).trans ht
+  have hk : T≤k := ((le_max_right _ _).trans ht).trans j.lt_two_pow_self.le
+  have hk64 : 2^64≤k := Nat.pow_le_pow_right (by decide) hj
+  have hmax : u+1≤1024+j*1024 := by dsimp only [j]; omega
+  have hfac : 2^1024≤k^16 := by
+    calc _ = (2^64)^16 := (pow_mul (2:ℕ) 64 16)
+         _ ≤ _ := Nat.pow_le_pow_left hk64 16
+  refine ⟨j,hk,by change 2≤k; exact (show 2≤2^64 by decide).trans hk64,?_,?_⟩
+  · change (2^j)^1024≤A
+    rw [←pow_mul]
+    exact (Nat.pow_le_pow_right (by decide) (Nat.div_mul_le_self u 1024)).trans (Nat.pow_log_le_self 2 hpos.ne')
+  · calc A ≤ 2^(u+1) := (Nat.lt_pow_succ_log_self (by decide : 1<2) A).le
+         _ ≤ 2^(1024+j*1024) := Nat.pow_le_pow_right (by decide) hmax
+         _ = 2^1024*k^1024 := by rw [pow_add,pow_mul]
+         _ ≤ k^16*k^1024 := Nat.mul_le_mul_right _ hfac
+         _ = k^1040 := (pow_add k 16 1024).symm
+
+-- At every admissible start, for the actual mixed convolution only rational
+-- frequencies below A^(1/32) or above A^(7/10) remain to be estimated.
+theorem chen_mixed_window_frequency_tails : ∀ᶠ A : ℕ in atTop,
+    ∃ b P : ℕ, (2:ℝ)^b≤(A:ℝ)^(1/32:ℝ) ∧ (A:ℝ)^(7/10:ℝ)≤P ∧
+      (P:ℝ)≤(A:ℝ)^(91/128:ℝ) ∧ ∀ H N z y : ℕ,
+      A≤H^2 → H≤A → A+H+2≤N → N<(z+1)^11 →
+      let d := A/2
+      let U := A+H+2
+      let M := U^2
+      let keep := (jointGrid M).filter (fun r => ¬(2^b≤r.den ∧ r.den≤P))
+      let F (i : Fin H) := ∑ m ∈ roughChenPrimes d, let n := A+i-m
+        (ArithmeticFunction.vonMangoldt n:ℂ)*(shiftedChenWeight N z y n:ℂ) -
+          jointProjection keep M (clippedLambda U) (clippedShift U N z y) n
+      (((univ : Finset (Fin H)).filter (fun i => (A:ℝ)^(1-1/130:ℝ) < ‖F i‖)).card:ℝ)
+        ≤ (H:ℝ)^(1-1/65:ℝ) := by
+  classical
+  obtain ⟨T,hT⟩ := eventually_atTop.mp chen_square_window_full_weight
+  filter_upwards [scale_all_starts T,eventually_ge_atTop (4:ℕ)] with A hA hA4
+  obtain ⟨j,hkT,hk2,hlo,hhi⟩ := hA
+  let k := 2^j
+  let b := Nat.clog 2 (k^32)
+  let P := k^728
+  have hx : (0:ℝ)<A := by exact_mod_cast (show 0<A by omega)
+  have hk : (0:ℝ)<k := by exact_mod_cast (pow_pos (by decide : 0<2) j)
+  have hlow (a : ℕ) (v : ℝ) (hv : 0≤v) (eqn : (1024:ℝ)*v=a) :
+      (k:ℝ)^a≤(A:ℝ)^v := by
+    have h := Real.rpow_le_rpow (by positivity : (0:ℝ)≤(k:ℝ)^1024)
+      (by exact_mod_cast hlo : (k:ℝ)^1024≤A) hv
+    rw [←Real.rpow_natCast,←Real.rpow_mul hk.le] at h
+    change (k:ℝ)^((1024:ℝ)*v)≤_ at h
+    rwa [eqn,Real.rpow_natCast] at h
+  have hhigh (a : ℕ) (v : ℝ) (hv : 0≤v) (eqn : (1040:ℝ)*v=a) :
+      (A:ℝ)^v≤(k:ℝ)^a := by
+    have h := Real.rpow_le_rpow hx.le (by exact_mod_cast hhi : (A:ℝ)≤(k:ℝ)^1040) hv
+    rw [←Real.rpow_natCast,←Real.rpow_mul hk.le] at h
+    change _≤(k:ℝ)^((1040:ℝ)*v) at h
+    rwa [eqn,Real.rpow_natCast] at h
+  have hb : (2:ℝ)^b=(k:ℝ)^32 := by
+    dsimp only [b,k]
+    rw [←pow_mul,Nat.clog_pow 2 _ (by decide)]
+    push_cast
+    rw [pow_mul]
+  refine ⟨b,P,hb.trans_le (hlow 32 _ (by norm_num) (by norm_num)),?_,?_,?_⟩
+  · dsimp only [P]; rw [Nat.cast_pow]; exact hhigh _ _ (by norm_num) (by norm_num)
+  · dsimp only [P]; rw [Nat.cast_pow]; exact hlow _ _ (by norm_num) (by norm_num)
+  intro H N z y hH hHA hN hcut d U M keep F
+  have hHpos : (0:ℝ)<H := by
+    have hpos : 0<H := by
+      by_contra! h
+      have hzero : H=0 := by omega
+      rw [hzero] at hH
+      norm_num at hH
+      omega
+    exact_mod_cast hpos
+  have he := hT k hkT A H N z y hlo hhi hH hHA hN hcut
+  let E := univ.filter (fun i : Fin H => ((d+1:ℕ):ℝ)/(k:ℝ)^8 < ‖F i‖)
+  let G := univ.filter (fun i : Fin H => (A:ℝ)^(1-1/130:ℝ) < ‖F i‖)
+  have hbound : ((d+1:ℕ):ℝ)/(k:ℝ)^8 ≤ (A:ℝ)^(1-1/130:ℝ) := by
+    rw [Real.rpow_sub hx,Real.rpow_one]
+    apply div_le_div₀ (by positivity) (by exact_mod_cast (show d+1≤A by dsimp only [d]; omega))
+      (Real.rpow_pos_of_pos hx _) (hhigh 8 _ (by norm_num) (by norm_num))
+  have hsub : G⊆E := by
+    intro i hi
+    exact mem_filter.mpr ⟨mem_univ _,hbound.trans_lt (mem_filter.mp hi).2⟩
+  change (E.card:ℝ)*(k:ℝ)^16≤H at he
+  change (G.card:ℝ)≤(H:ℝ)^(1-1/65:ℝ)
+  rw [Real.rpow_sub hHpos,Real.rpow_one,le_div_iff₀ (Real.rpow_pos_of_pos hHpos _)]
+  have hHk := (Real.rpow_le_rpow hHpos.le (show (H:ℝ)≤A by exact_mod_cast hHA) (by norm_num : (0:ℝ)≤1/65)).trans
+    (hhigh 16 _ (by norm_num) (by norm_num))
+  exact (mul_le_mul (by exact_mod_cast card_le_card hsub) hHk (Real.rpow_nonneg hHpos.le _) (Nat.cast_nonneg _)).trans he
+
+-- On an exceptional target the mixed von Mangoldt sum receives positive
+-- leakage only from prime powers and repeated large factors of the shift.
+theorem chen_mixed_exception_upper (X H n d U N z y t : ℕ) (hn : n∈exceptions X H)
+    (hd : d+2≤X) (hnU : n≤U) (hz : 0<z) (ht : 0<t) (hpow : t^4≤U) (hsize : N≤4*U^2)
+    (hcut : N<(z+1)^11) (hw : N<(z+1)*y^3) :
+    (∑ m ∈ roughChenPrimes d, let p := n-m
+        (ArithmeticFunction.vonMangoldt p:ℝ)*shiftedChenWeight N z y p) ≤
+      Real.log (U:ℝ)*(5*((58*(U/t):ℕ):ℝ)+((N/z:ℕ):ℝ)) := by
+  classical
+  let P := roughChenPrimes d
+  let I := Icc 0 U
+  let f (p : ℕ) := normalizedLambda p*shiftedChenWeight N z y p
+  let e (p : ℕ) := |f p-chenMinorant N z y p|+squareError N z p
+  have hnon (p : ℕ) : 0≤e p := by
+    have hsq : 0≤ squareError N z p := by unfold squareError; split <;> norm_num
+    exact add_nonneg (abs_nonneg _) hsq
+  have hb := mem_filter.mp hn
+  have hx := (mem_Icc.mp hb.1).1
+  have hm (m : ℕ) (hm : m∈P) : m≤d := (mem_Ioc.mp (mem_roughChenPrimes.mp hm).1).2
+  have hp (m : ℕ) (hm' : m∈P) : ¬chen (n-m) := by
+    intro h
+    exact hb.2.2 ⟨n-m,m,h,(mem_roughChenPrimes.mp hm').2.2.1,Nat.sub_add_cancel (by have := hm m hm'; omega)⟩
+  have hpoint (m : ℕ) (hm' : m∈P) :
+      (ArithmeticFunction.vonMangoldt (n-m):ℝ)*shiftedChenWeight N z y (n-m) ≤ Real.log U*e (n-m) := by
+    let p := n-m
+    have hp0 : 2≤p := by dsimp only [p]; have := hm m hm'; omega
+    have hpu : p≤U := (Nat.sub_le n m).trans hnU
+    have hl : 0<Real.log (p:ℝ) := Real.log_pos (by exact_mod_cast (show 1<p by omega))
+    have hlog := Real.log_le_log (by exact_mod_cast (show 0<p by omega) : (0:ℝ)<p)
+      (by exact_mod_cast hpu : (p:ℝ)≤U)
+    have hmin : chenMinorant N z y p≤ squareError N z p := by
+      simpa only [chenIndicator,show ¬chen p from hp m hm',ite_false,zero_add] using chenMinorant_le N z y p hw
+    have hf : f p≤e p := by dsimp only [e]; linarith only [le_abs_self (f p-chenMinorant N z y p),hmin]
+    change ArithmeticFunction.vonMangoldt p*shiftedChenWeight N z y p≤_
+    calc _ = Real.log p * f p := by dsimp only [f,normalizedLambda]; field_simp [hl.ne'] <;> ring
+         _ ≤ Real.log p*e p := mul_le_mul_of_nonneg_left hf hl.le
+         _ ≤ _ := mul_le_mul_of_nonneg_right hlog (hnon p)
+  have hmap : P.image (fun m => n-m) ⊆ I := by
+    apply image_subset_iff.mpr
+    exact fun m _ => mem_Icc.mpr ⟨Nat.zero_le _,(Nat.sub_le n m).trans hnU⟩
+  have hinj : Set.InjOn (fun m => n-m) (P:Set ℕ) := by
+    intro m h₁ k h₂ he
+    change n-m=n-k at he
+    have := hm m h₁
+    have := hm k h₂
+    omega
+  have hcorr := chen_mangoldt_box_error 0 U N z y t ht hpow hsize hcut
+  have herr : ∑ p ∈ I, |f p-chenMinorant N z y p|≤5*((58*(U/t):ℕ):ℝ) := by
+    simpa only [f,I,zero_add] using hcorr
+  have hI : I=range (U+1) := by ext p; simp [I]
+  have hsq : ∑ p ∈ I,squareError N z p≤((N/z:ℕ):ℝ) := by
+    rw [hI]
+    exact (squareError_sum (fun p => p) (fun _ _ _ _ h => h)).trans (by exact_mod_cast largeSquares_card N z hz)
+  have hs : (∑ m ∈ P,e (n-m))≤5*((58*(U/t):ℕ):ℝ)+((N/z:ℕ):ℝ) := calc
+    _ = ∑ p ∈ P.image (fun m => n-m),e p := (sum_image hinj).symm
+    _ ≤ ∑ p ∈ I,e p := sum_le_sum_of_subset_of_nonneg hmap (fun p _ _ => hnon p)
+    _ ≤ _ := by dsimp only [e]; rw [sum_add_distrib]; exact add_le_add herr hsq
+  apply (sum_le_sum hpoint).trans
+  rw [←mul_sum]
+  exact mul_le_mul_of_nonneg_left hs (Real.log_natCast_nonneg U)
+
 end
 
 end
