@@ -1,4 +1,5 @@
 import Mathlib
+import Conjectures.QuadraticPrimes.LeventFiniteDftParseval
 import Conjectures.Goldbach.FareyInitialSieveLower
 
 namespace Conjectures.Goldbach.ChenWindow
@@ -2715,5 +2716,689 @@ theorem exception_mangoldt_box_deficit (X H n A B N z y w t : ℕ) (c : ℝ)
   dsimp only [K] at h₁ h₂
   push_cast at h₁ h₂ hx ⊢
   linarith only [h₁,h₂,hx]
+
+-- A shifted simultaneous divisor condition occupies at most one residue in an lcm-period.
+private theorem divisor_block_one (A d r h : ℕ) (hh : h ≤ d.lcm r) :
+    ((Finset.range h).filter fun i => d ∣ A+i ∧ r ∣ A+i+2).card ≤ 1 := by
+  apply Finset.card_le_one.mpr
+  intro i hi j hj
+  obtain ⟨hi,hi₁,hi₂⟩ := Finset.mem_filter.mp hi
+  obtain ⟨hj,hj₁,hj₂⟩ := Finset.mem_filter.mp hj
+  have h₁ := (Nat.modEq_zero_iff_dvd.mpr hi₁).trans (Nat.modEq_zero_iff_dvd.mpr hj₁).symm
+  have h₂ := (Nat.modEq_zero_iff_dvd.mpr hi₂).trans (Nat.modEq_zero_iff_dvd.mpr hj₂).symm
+  have he := Nat.modEq_and_modEq_iff_modEq_lcm.mp
+    ⟨Nat.ModEq.add_left_cancel' A h₁,Nat.ModEq.add_left_cancel' A (Nat.ModEq.add_right_cancel' 2 h₂)⟩
+  simpa only [Nat.ModEq,Nat.mod_eq_of_lt ((Finset.mem_range.mp hi).trans_le hh),
+    Nat.mod_eq_of_lt ((Finset.mem_range.mp hj).trans_le hh)] using he
+
+-- Separate full blocks for a sequence transforming by a fixed phase after a shift.
+private theorem phase_blocks (f : ℕ → ℂ) (L : ℕ) (v : ℂ) (hf : ∀ i, f (i+L) = v*f i) (k b : ℕ) :
+    ∑ i ∈ Finset.range (k*L+b), f i =
+      (∑ j ∈ Finset.range k, v^j)*(∑ i ∈ Finset.range L, f i) +
+        v^k*(∑ i ∈ Finset.range b, f i) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Nat.succ_mul,show k*L+L+b = L+(k*L+b) by omega,Finset.sum_range_add]
+    simp_rw [show ∀ i, f (L+i) = v*f i from fun i => (Nat.add_comm L i) ▸ hf i]
+    rw [←Finset.mul_sum,ih]
+    have hr := Finset.sum_range_succ' (fun j : ℕ => v^j) k
+    simp only [pow_succ',←Finset.mul_sum,pow_zero] at hr
+    rw [hr,pow_succ']; ring
+
+private theorem geom_root_bound {v : ℂ} {q : ℕ} (hq : 0 < q) (hv : v^q = 1) (hne : v ≠ 1)
+    (hnorm : ‖v‖ = 1) (k : ℕ) : ‖∑ j ∈ Finset.range k, v^j‖ ≤ ((q-1:ℕ):ℝ) := by
+  have hz : ∑ j ∈ Finset.range q, v^j = 0 := by rw [geom_sum_eq hne,hv]; simp
+  have h := phase_blocks (fun i => v^i) q 1 (fun i => by rw [pow_add,hv,mul_one,one_mul]) (k/q) (k%q)
+  rw [Nat.div_add_mod',hz,mul_zero,zero_add,one_pow,one_mul] at h
+  rw [h]
+  refine (norm_sum_le _ _).trans ?_
+  simp only [norm_pow,hnorm,one_pow,Finset.sum_const,Finset.card_range,nsmul_eq_mul,mul_one]
+  exact_mod_cast (show k%q ≤ q-1 by have := Nat.mod_lt k hq; omega)
+
+-- Each complete lcm-period contains at most one nonzero term.
+private theorem divisor_pair_fourier (A B d r : ℕ) (hd : 0 < d) (hr : 0 < r) (ξ : ℂ) (hn : ‖ξ‖=1) :
+    ‖∑ i ∈ Finset.range B, (if d ∣ A+i ∧ r ∣ A+i+2 then ξ^(A+i) else 0)‖ ≤
+      ‖∑ j ∈ Finset.range (B/(d.lcm r)), (ξ^(d.lcm r))^j‖ + 1 := by
+  let L := d.lcm r
+  let P := fun i => d ∣ A+i ∧ r ∣ A+i+2
+  let f := fun i => if P i then ξ^(A+i) else 0
+  let v := ξ^L
+  have hL : 0 < L := Nat.lcm_pos hd hr
+  have hnv : ‖v‖ = 1 := by simp [v,norm_pow,hn]
+  have hstep (i : ℕ) : f (i+L) = v*f i := by
+    have he : P (i+L) ↔ P i := by
+      dsimp [P]
+      rw [←Nat.add_assoc,show A+i+L+2=A+i+2+L by omega]
+      simp only [Nat.dvd_add_left (Nat.dvd_lcm_left d r),Nat.dvd_add_left (Nat.dvd_lcm_right d r),L]
+    by_cases h : P i <;> simp only [f,he,h,↓reduceIte,mul_zero,v,pow_add]
+    ring
+  have hpiece (m : ℕ) (hm : m ≤ L) : ‖∑ i ∈ Finset.range m, f i‖ ≤ 1 := by
+    refine (norm_sum_le _ _).trans ?_
+    have he (i : ℕ) : ‖f i‖ = (if P i then (1:ℝ) else 0) := by
+      dsimp [f]; split <;> simp [norm_pow,hn]
+    simp only [he,Finset.sum_boole]
+    exact_mod_cast divisor_block_one A d r m hm
+  have hb := phase_blocks f L v hstep (B/L) (B%L)
+  rw [Nat.div_add_mod'] at hb
+  change ‖∑ i ∈ Finset.range B, f i‖ ≤ _
+  rw [hb]
+  refine (norm_add_le _ _).trans ?_
+  rw [norm_mul,norm_mul,norm_pow,hnv,one_pow,one_mul]
+  exact add_le_add (mul_le_of_le_one_right (norm_nonneg _) (hpiece L le_rfl))
+    (hpiece (B%L) (Nat.mod_lt _ hL).le)
+
+private def divisorPrefix (D : ℕ) (a : ℕ → ℂ) (n : ℕ) : ℂ :=
+  ∑ d ∈ Finset.Icc 1 D, if d ∣ n then a d else 0
+
+private def geomBound (D R : ℕ) (ξ : ℂ) (G : ℝ) : Prop :=
+  ∀ d ∈ Finset.Icc 1 D, ∀ r ∈ Finset.Icc 1 R, ∀ k : ℕ,
+    ‖∑ j ∈ Finset.range k, (ξ^(d.lcm r))^j‖ + 1 ≤ G
+
+theorem low_divisor_fourier (A B D R : ℕ) (a b : ℕ → ℂ) (ξ : ℂ) (hn : ‖ξ‖=1)
+    (G : ℝ) (hg : geomBound D R ξ G) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)‖ ≤
+       (∑ d ∈ Finset.Icc 1 D, ‖a d‖)*(∑ r ∈ Finset.Icc 1 R, ‖b r‖)*G := by
+  let cell := fun i d r : ℕ => if d ∣ A+i ∧ r ∣ A+i+2 then ξ^(A+i) else 0
+  have hsplit (i : ℕ) : ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2) =
+      ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*cell i d r := by
+    unfold divisorPrefix
+    rw [Finset.mul_sum (Finset.Icc 1 D),Finset.sum_mul]
+    apply Finset.sum_congr rfl
+    intro d _
+    rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro r _
+    by_cases h : d ∣ A+i <;> by_cases g : r ∣ A+i+2 <;> simp [cell,h,g]
+    ring
+  have he : (∑ i ∈ Finset.range B, ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)) =
+      ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*(∑ i ∈ Finset.range B, cell i d r) := by
+    simp_rw [hsplit]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro d _
+    rw [Finset.sum_comm]
+    simp only [Finset.mul_sum]
+  rw [he]
+  calc
+    _ ≤ ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, ‖a d‖*‖b r‖*G := by
+      refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun d dd => ?_)
+      refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun r rr => ?_)
+      rw [norm_mul,norm_mul]
+      exact mul_le_mul_of_nonneg_left ((divisor_pair_fourier A B d r
+        (Finset.mem_Icc.mp dd).1 (Finset.mem_Icc.mp rr).1 ξ hn).trans (hg d dd r rr _)) (by positivity)
+    _ = _ := by simp only [Finset.mul_sum,Finset.sum_mul]; exact Finset.sum_comm
+
+private theorem prime_geom_bound (D R q : ℕ) (ξ : ℂ) (hξ : IsPrimitiveRoot ξ q) (hn : ‖ξ‖=1)
+    (hq : q.Prime) (hd : D < q) (hr : R < q) : geomBound D R ξ q := by
+  have hfree (d : ℕ) (hd' : d ∈ Finset.Icc 1 D) (r : ℕ) (hr' : r ∈ Finset.Icc 1 R) :
+      ¬q ∣ d.lcm r := by
+    intro h
+    obtain hdvd|hrvd := hq.dvd_mul.mp (h.trans (Nat.lcm_dvd_mul d r))
+    · have := Nat.le_of_dvd (Finset.mem_Icc.mp hd').1 hdvd
+      have := (Finset.mem_Icc.mp hd').2
+      omega
+    · have := Nat.le_of_dvd (Finset.mem_Icc.mp hr').1 hrvd
+      have := (Finset.mem_Icc.mp hr').2
+      omega
+  intro d dd r rr k
+  let l := d.lcm r
+  have hper : (ξ^l)^q=1 := by rw [←pow_mul,Nat.mul_comm,pow_mul,hξ.pow_eq_one,one_pow]
+  have h := geom_root_bound hq.pos hper (fun e => hfree d dd r rr ((hξ.pow_eq_one_iff_dvd _).mp e))
+    (by rw [norm_pow,hn,one_pow]) k
+  have he : ((q-1:ℕ):ℝ)+1=q := by exact_mod_cast (show q-1+1=q by have := hq.pos; omega)
+  exact (add_le_add_left h 1).trans_eq he
+
+private theorem minor_geom_bound (D R : ℕ) (ξ : ℂ) (hn : ‖ξ‖=1) (ρ : ℝ) (hρ : 0 < ρ)
+    (hsep : ∀ l ∈ Finset.Icc 1 (D*R), ρ ≤ ‖ξ^l-1‖) : geomBound D R ξ (2/ρ+1) := by
+  intro d dd r rr k
+  let l := d.lcm r
+  let v := ξ^l
+  obtain ⟨hd,hD⟩ := Finset.mem_Icc.mp dd
+  obtain ⟨hr,hR⟩ := Finset.mem_Icc.mp rr
+  have hl : l ∈ Finset.Icc 1 (D*R) := Finset.mem_Icc.mpr ⟨Nat.lcm_pos hd hr,
+    (Nat.le_of_dvd (Nat.mul_pos hd hr) (Nat.lcm_dvd_mul d r)).trans (Nat.mul_le_mul hD hR)⟩
+  have hb := hsep l hl
+  have hne : v ≠ 1 := by intro e; change ρ ≤ ‖v-1‖ at hb; simp [e] at hb; linarith
+  have hv : ‖v‖=1 := by simp [v,norm_pow,hn]
+  apply add_le_add_left
+  change ‖∑ j ∈ Finset.range k, v^j‖ ≤ 2/ρ
+  rw [geom_sum_eq hne,norm_div]
+  have hnum : ‖v^k-1‖ ≤ 2 := (norm_sub_le _ _).trans (by norm_num [norm_pow,hv])
+  exact div_le_div₀ (by norm_num) hnum hρ hb
+
+
+-- Goldston and Yıldırım’s truncated divisor weight; summing all divisors recovers Λ.
+private noncomputable def lambdaDiv (D d : ℕ) : ℝ :=
+  (ArithmeticFunction.moebius d:ℝ)*(Real.log D - Real.log d)
+
+private noncomputable def shiftDiv (g : ArithmeticFunction ℝ) : ArithmeticFunction ℝ :=
+  g * (ArithmeticFunction.moebius : ArithmeticFunction ℝ)
+
+private theorem sum_shiftDiv (g : ArithmeticFunction ℝ) (m : ℕ) :
+    ∑ r ∈ m.divisors, shiftDiv g r = g m := by
+  rw [←ArithmeticFunction.coe_mul_zeta_apply]
+  simp only [shiftDiv,mul_assoc,ArithmeticFunction.coe_moebius_mul_coe_zeta,mul_one]
+
+private theorem sum_lambdaDiv (n : ℕ) : ∑ d ∈ n.divisors, lambdaDiv n d = ArithmeticFunction.vonMangoldt n := by
+  by_cases hn : n=1
+  · subst n; simp [lambdaDiv]
+  have hz : (∑ d ∈ n.divisors, (ArithmeticFunction.moebius d:ℝ)) = 0 := by
+    change (∑ d ∈ n.divisors, (ArithmeticFunction.moebius : ArithmeticFunction ℝ) d) = 0
+    rw [←ArithmeticFunction.coe_mul_zeta_apply,ArithmeticFunction.coe_moebius_mul_coe_zeta,ArithmeticFunction.one_apply_ne hn]
+  have h := ArithmeticFunction.sum_moebius_mul_log_eq (n := n)
+  simp only [ArithmeticFunction.log_apply] at h
+  simp only [lambdaDiv,mul_sub,Finset.sum_sub_distrib,←Finset.sum_mul,hz,zero_mul,h,sub_neg_eq_add,zero_add]
+
+private theorem complete_divisorPrefix (n : ℕ) (hn : 0 < n) (a : ℕ → ℝ) :
+    divisorPrefix n (fun d => (a d : ℂ)) n = ↑(∑ d ∈ n.divisors, a d) := by
+  have hset : ((Finset.Icc 1 n).filter fun d => d ∣ n) = n.divisors := by
+    ext d
+    simp only [Finset.mem_filter,Finset.mem_Icc,Nat.mem_divisors]
+    exact ⟨fun h => ⟨h.2,hn.ne'⟩, fun h => ⟨⟨Nat.pos_of_dvd_of_pos h.1 hn,Nat.le_of_dvd hn h.1⟩,h.1⟩⟩
+  simp only [divisorPrefix,←Finset.sum_filter,hset,Complex.ofReal_sum]
+
+private theorem norm_lambdaDiv_bank (D : ℕ) :
+    (∑ d ∈ Finset.Icc 1 D, |lambdaDiv D d|) ≤ (D:ℝ)*Real.log D := by
+  have hb (d : ℕ) (hd : d ∈ Finset.Icc 1 D) : |lambdaDiv D d| ≤ Real.log D := by
+    have hp : 0 < (d:ℝ) := by exact_mod_cast (Finset.mem_Icc.mp hd).1
+    have hl := Real.log_nonneg (show 1 ≤ (d:ℝ) by exact_mod_cast (Finset.mem_Icc.mp hd).1)
+    have hμ : |(ArithmeticFunction.moebius d:ℝ)| ≤ 1 := by exact_mod_cast ArithmeticFunction.abs_moebius_le_one (n := d)
+    have hlog := Real.log_le_log hp (by exact_mod_cast (Finset.mem_Icc.mp hd).2 : (d:ℝ)≤D)
+    rw [lambdaDiv,abs_mul,abs_of_nonneg (sub_nonneg.mpr hlog)]
+    exact (mul_le_of_le_one_left (sub_nonneg.mpr hlog) hμ).trans (sub_le_self _ hl)
+  simpa only [Finset.sum_const,Nat.card_Icc,Nat.add_sub_cancel,nsmul_eq_mul] using Finset.sum_le_sum hb
+
+private theorem norm_shiftDiv (g : ArithmeticFunction ℝ) (L : ℝ) (hg : ∀ m, |g m| ≤ L) (r : ℕ) :
+    |shiftDiv g r| ≤ (r.divisors.card:ℝ)*L := by
+  simp only [shiftDiv,ArithmeticFunction.mul_apply,ArithmeticFunction.intCoe_apply]
+  rw [Nat.sum_divisorsAntidiagonal (fun i j => g i * ((ArithmeticFunction.moebius j):ℝ))]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
+  have hh (d : ℕ) (_ : d ∈ r.divisors) : |g d * (ArithmeticFunction.moebius (r/d):ℝ)| ≤ L := by
+    rw [abs_mul]
+    have h : |(ArithmeticFunction.moebius (r/d):ℝ)| ≤ 1 := by exact_mod_cast ArithmeticFunction.abs_moebius_le_one (n := r/d)
+    exact (mul_le_of_le_one_right (abs_nonneg _) h).trans (hg d)
+  simpa only [Finset.sum_const,nsmul_eq_mul] using Finset.sum_le_sum hh
+
+private theorem divisor_count_sum (R : ℕ) :
+    (∑ r ∈ Finset.Icc 1 R, (r.divisors.card:ℝ)) ≤ (R:ℝ)*(harmonic R:ℝ) := by
+  classical
+  let I := Finset.Icc 1 R
+  have hh (r : ℕ) (hr : r ∈ I) : (r.divisors.card:ℝ) = ∑ d ∈ I, if d ∣ r then (1:ℝ) else 0 := by
+    have hr₀ := (Finset.mem_Icc.mp hr).1
+    have hrR := (Finset.mem_Icc.mp hr).2
+    have hs : (I.filter fun d => d ∣ r) = r.divisors := by
+      ext d
+      simp only [I,Finset.mem_filter,Finset.mem_Icc,Nat.mem_divisors]
+      exact ⟨fun h => ⟨h.2,Nat.ne_of_gt hr₀⟩,fun h => ⟨⟨Nat.pos_of_dvd_of_pos h.1 hr₀,(Nat.le_of_dvd hr₀ h.1).trans hrR⟩,h.1⟩⟩
+    rw [Finset.sum_boole,hs]
+  have hmult (d : ℕ) (hd : d ∈ I) : ((I.filter fun r => d ∣ r).card : ℝ) ≤ (R:ℝ)*(d:ℝ)⁻¹ := by
+    have hp := (Finset.mem_Icc.mp hd).1
+    have hs : (I.filter fun r => d ∣ r).card ≤ (Finset.Icc 1 (R/d)).card := by
+      apply Finset.card_le_card_of_injOn (fun r => r/d)
+      · intro r hr
+        obtain ⟨hr,hdiv⟩ := Finset.mem_filter.mp hr
+        have hpos := (Finset.mem_Icc.mp hr).1
+        exact Finset.mem_Icc.mpr ⟨Nat.div_pos (Nat.le_of_dvd hpos hdiv) hp,
+          Nat.div_le_div_right (Finset.mem_Icc.mp hr).2⟩
+      · intro a ha b hb he
+        have eq := congrArg (· * d) he
+        simpa only [Nat.div_mul_cancel (Finset.mem_filter.mp ha).2,Nat.div_mul_cancel (Finset.mem_filter.mp hb).2] using eq
+    have hn : (I.filter fun r => d ∣ r).card*d ≤ R := by
+      simp [Nat.card_Icc] at hs
+      exact (Nat.mul_le_mul_right d hs).trans (Nat.div_mul_le_self R d)
+    rw [←div_eq_mul_inv,le_div_iff₀ (by exact_mod_cast hp : (0:ℝ) < d)]
+    exact_mod_cast hn
+  change (∑ r ∈ I, _) ≤ _
+  rw [Finset.sum_congr rfl hh,Finset.sum_comm]
+  simp only [Finset.sum_boole]
+  simp only [harmonic_eq_sum_Icc,Rat.cast_sum,Rat.cast_inv,Rat.cast_natCast,Finset.mul_sum]
+  exact Finset.sum_le_sum hmult
+
+theorem low_mangoldt_shift (A B D R : ℕ) (g : ArithmeticFunction ℝ) (L : ℝ) (hL : 0 ≤ L)
+    (hg : ∀ m, |g m| ≤ L) (ξ : ℂ) (hn : ‖ξ‖=1) (G : ℝ) (hG : 0 ≤ G) (hgeom : geomBound D R ξ G) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*divisorPrefix D (fun d => (lambdaDiv D d:ℂ)) (A+i)*
+      divisorPrefix R (fun r => (shiftDiv g r:ℂ)) (A+i+2)‖ ≤
+      ((D:ℝ)*Real.log D)*((R:ℝ)*(harmonic R:ℝ)*L)*G := by
+  have h := low_divisor_fourier A B D R (fun d => (lambdaDiv D d:ℂ)) (fun r => (shiftDiv g r:ℂ))
+    ξ hn G hgeom
+  simp only [Complex.norm_real,Real.norm_eq_abs] at h
+  have hsum : (∑ r ∈ Finset.Icc 1 R, |shiftDiv g r|) ≤ (R:ℝ)*(harmonic R:ℝ)*L := by
+    have h' := Finset.sum_le_sum (s := Finset.Icc 1 R) (fun r _ => norm_shiftDiv g L hg r)
+    rw [←Finset.sum_mul] at h'
+    exact h'.trans (mul_le_mul_of_nonneg_right (divisor_count_sum R) hL)
+  exact h.trans (mul_le_mul_of_nonneg_right (mul_le_mul (norm_lambdaDiv_bank D) hsum
+    (Finset.sum_nonneg fun _ _ => abs_nonneg _) ((Finset.sum_nonneg fun _ _ => abs_nonneg _).trans (norm_lambdaDiv_bank D))) hG)
+
+-- Partial summation preserves a uniform prefix estimate under a positive decreasing factor.
+private theorem abel_prefix (f : ℕ → ℂ) (v : ℕ → ℝ) (T : ℝ) (B : ℕ)
+    (hpre : ∀ k ≤ B, ‖∑ i ∈ Finset.range k, f i‖ ≤ T)
+    (hv : ∀ j, 0 ≤ v j) (hdec : ∀ j, v (j+1) ≤ v j) :
+    ‖∑ i ∈ Finset.range B, (v i:ℂ)*f i‖ ≤ v 0*T := by
+  let S := fun k => ∑ i ∈ Finset.range k, f i
+  let F := fun k => ∑ i ∈ Finset.range k, (v i:ℂ)*f i
+  have haux (k : ℕ) (hk : k ≤ B) : ‖F k - v k*S k‖ ≤ (v 0-v k)*T := by
+    induction k with
+    | zero => simp [S,F]
+    | succ k ih =>
+      have he : F (k+1) - v (k+1)*S (k+1) =
+          (F k - v k*S k) + (((v k-v (k+1)):ℝ):ℂ)*S (k+1) := by
+        dsimp only [S,F]; rw [Finset.sum_range_succ,Finset.sum_range_succ,Complex.ofReal_sub]; ring
+      rw [he]
+      refine (norm_add_le _ _).trans ?_
+      rw [norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (sub_nonneg.mpr (hdec k))]
+      have hh := mul_le_mul_of_nonneg_left (hpre (k+1) hk) (sub_nonneg.mpr (hdec k))
+      change _*‖S (k+1)‖ ≤ _ at hh
+      linarith only [hh,ih (by omega)]
+  have he : F B = (F B - v B * S B) + v B * S B := by ring
+  change ‖F B‖ ≤ _
+  rw [he]
+  refine (norm_add_le _ _).trans ?_
+  rw [norm_mul,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (hv B)]
+  have hh := mul_le_mul_of_nonneg_left (hpre B le_rfl) (hv B)
+  change _*‖S B‖ ≤ _ at hh
+  linarith only [hh,haux B le_rfl]
+
+-- The empty factorization has weight one. The Chen summand only evaluates this function at m ≥ 2.
+private noncomputable def chenDivisorInput (N z y : ℕ) : ArithmeticFunction ℝ :=
+  ⟨fun m => if m=1 then 1 else if 2 ≤ m then shiftedChenWeight N z y (m-2) else 0,by simp⟩
+
+private theorem chenDivisorInput_add_two (N z y n : ℕ) :
+    chenDivisorInput N z y (n+2) = shiftedChenWeight N z y n := by
+  simp [chenDivisorInput]
+
+private noncomputable def analyticPrefix (D R n N z y : ℕ) : ℂ :=
+  (↑((Real.log (n:ℝ))⁻¹):ℂ)*divisorPrefix D (fun d => (lambdaDiv D d:ℂ)) n *
+    divisorPrefix R (fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)) (n+2)
+
+private theorem analyticPrefix_full (n N z y : ℕ) (hn : 0 < n) :
+    analyticPrefix n (n+2) n N z y = ↑(normalizedLambda n*shiftedChenWeight N z y n) := by
+  unfold analyticPrefix
+  rw [complete_divisorPrefix n hn,complete_divisorPrefix (n+2) (by omega),sum_lambdaDiv,sum_shiftDiv,
+    chenDivisorInput_add_two]
+  simp [normalizedLambda,div_eq_mul_inv,mul_comm,mul_left_comm]
+
+-- The low-divisor portion of the actual log-normalized Chen coefficient has uniform cancellation.
+private theorem chen_low_fourier_bound (N z y A B D R : ℕ) (hcut : N < (z+1)^11)
+    (hA : 2 ≤ A) (ξ : ℂ) (hn : ‖ξ‖=1) (G : ℝ) (hG : 0 ≤ G) (hgeom : geomBound D R ξ G) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*analyticPrefix D R (A+i) N z y‖ ≤
+      (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log D*((R:ℝ)*(harmonic R:ℝ)*5)*G) := by
+  let g := chenDivisorInput N z y
+  let f := fun i : ℕ => ξ^(A+i)*divisorPrefix D (fun d => (lambdaDiv D d:ℂ)) (A+i)*
+    divisorPrefix R (fun r => (shiftDiv g r:ℂ)) (A+i+2)
+  let v := fun i : ℕ => (Real.log ((A+i:ℕ):ℝ))⁻¹
+  have hg (m : ℕ) : |g m| ≤ 5 := by
+    dsimp [g,chenDivisorInput]; split
+    · norm_num
+    · split
+      · exact shiftedChenWeight_abs_le hcut _
+      · norm_num
+  have hl (i : ℕ) : 0 < Real.log ((A+i:ℕ):ℝ) :=
+    Real.log_pos (by exact_mod_cast (show 1 < A+i by omega))
+  have hv (i : ℕ) : 0 ≤ v i := inv_nonneg.mpr (hl i).le
+  have hdec (i : ℕ) : v (i+1) ≤ v i :=
+    inv_anti₀ (hl i) (Real.log_le_log (by positivity) (by exact_mod_cast (show A+i ≤ A+(i+1) by omega)))
+  have hb := abel_prefix f v _ B (fun k _ => low_mangoldt_shift A k D R g 5 (by norm_num)
+    hg ξ hn G hG hgeom) hv hdec
+  have he (i : ℕ) : ξ^(A+i)*analyticPrefix D R (A+i) N z y = (v i:ℂ)*f i := by
+    dsimp only [analyticPrefix,f,v,g]; ring
+  simp_rw [he]
+  simpa only [v,Nat.add_zero] using hb
+
+-- The low-divisor portion of the actual log-normalized Chen coefficient has uniform cancellation.
+theorem chen_low_divisor_fourier (N z y A B D R q : ℕ) (hcut : N < (z+1)^11)
+    (hA : 2 ≤ A) (ξ : ℂ) (hξ : IsPrimitiveRoot ξ q) (hn : ‖ξ‖=1) (hq : q.Prime)
+    (hd : D < q) (hr : R < q) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*analyticPrefix D R (A+i) N z y‖ ≤
+      (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log D*((R:ℝ)*(harmonic R:ℝ)*5)*q) :=
+  chen_low_fourier_bound N z y A B D R hcut hA ξ hn q (Nat.cast_nonneg _) (prime_geom_bound D R q ξ hξ hn hq hd hr)
+
+-- The low-divisor portion of the actual log-normalized Chen coefficient has uniform cancellation.
+theorem chen_low_divisor_minor_arcs (N z y A B D R : ℕ) (hcut : N < (z+1)^11)
+    (hA : 2 ≤ A) (ξ : ℂ) (hn : ‖ξ‖=1) (ρ : ℝ) (hρ : 0 < ρ)
+    (hsep : ∀ l ∈ Finset.Icc 1 (D*R), ρ ≤ ‖ξ^l-1‖) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*analyticPrefix D R (A+i) N z y‖ ≤
+      (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log D*((R:ℝ)*(harmonic R:ℝ)*5)*(2/ρ+1)) :=
+  chen_low_fourier_bound N z y A B D R hcut hA ξ hn _ (by positivity) (minor_geom_bound D R ξ hn ρ hρ hsep)
+
+private theorem divisorPrefix_only_one (n D : ℕ) (a : ℕ → ℂ) (hD : 1 ≤ D)
+    (h : ∀ d ∈ Finset.Icc 1 D, d ∣ n → d=1) : divisorPrefix D a n = a 1 := by
+  unfold divisorPrefix
+  rw [Finset.sum_eq_single 1]
+  · simp
+  · intro d hd hn
+    exact ite_eq_right (fun hdiv => hn (h d hd hdiv))
+  · simp [hD]
+
+-- The local truncation keeps the usual log D weight on genuine primes with rough shift.
+theorem analyticPrefix_on_rough_prime (N z y p D R : ℕ) (hp : p.Prime) (hD : 1 ≤ D)
+    (hR : 1 ≤ R) (hDp : D < p) (hrough : R < (p+2).minFac) :
+    analyticPrefix D R p N z y = ↑(Real.log D / Real.log p) := by
+  have h₁ (d : ℕ) (hd : d ∈ Finset.Icc 1 D) (hdiv : d ∣ p) : d=1 := by
+    rcases (Nat.dvd_prime hp).mp hdiv with h|rfl
+    · exact h
+    · have := (Finset.mem_Icc.mp hd).2; omega
+  have h₂ (r : ℕ) (hr : r ∈ Finset.Icc 1 R) (hdiv : r ∣ p+2) : r=1 := by
+    obtain ⟨rl,ru⟩ := Finset.mem_Icc.mp hr
+    by_contra he
+    have bound := Nat.minFac_le_of_dvd (by omega : 2 ≤ r) hdiv
+    omega
+  have hc : shiftDiv (chenDivisorInput N z y) 1 = 1 := by
+    rw [shiftDiv,ArithmeticFunction.mul_apply_one]
+    simp [chenDivisorInput,ArithmeticFunction.intCoe_apply]
+  rw [analyticPrefix,divisorPrefix_only_one p D _ hD h₁,divisorPrefix_only_one (p+2) R _ hR h₂,hc]
+  simp [lambdaDiv,div_eq_mul_inv,mul_comm]
+
+private def boxOnCycle (J A B : ℕ) (u : ℕ → ℂ) (n : ZMod J) : ℂ :=
+  ∑ i ∈ Finset.range B, if ((A+i:ℕ):ZMod J) = n then u (A+i) else 0
+
+private theorem box_dft (J A B : ℕ) [NeZero J] (u : ℕ → ℂ) (k : ZMod J) :
+    ZMod.dft (boxOnCycle J A B u) k =
+      ∑ i ∈ Finset.range B, ZMod.stdAddChar (-k)^(A+i)*u (A+i) := by
+  rw [ZMod.dft_apply]
+  simp only [smul_eq_mul,boxOnCycle,Finset.mul_sum]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [mul_ite,mul_zero,Finset.sum_ite_eq,Finset.mem_univ,↓reduceIte]
+  rw [←AddChar.map_nsmul_eq_pow,nsmul_eq_mul,mul_neg]
+
+-- Parseval applied once to the inverse transform and once to the companion weight.
+private theorem cycle_parseval (J : ℕ) [NeZero J] (f : ZMod J → ℂ) :
+    (∑ n, ‖ZMod.dft f n‖^2) = (J:ℝ)*∑ n, ‖f n‖^2 := by
+  have h := Conjectures.QuadraticPrimes.LeventFiniteDftParseval J f f
+  simp only [RCLike.star_def,Complex.mul_conj',←Complex.ofReal_natCast] at h
+  exact_mod_cast h
+
+private noncomputable def freqPart {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u : ZMod J → ℂ) :=
+  ZMod.dft.symm (fun k => if k ∈ K then ZMod.dft u k else 0)
+
+private theorem freqPart_add_compl {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u : ZMod J → ℂ) :
+    freqPart K u + freqPart Kᶜ u = u := by
+  apply ZMod.dft.injective
+  rw [map_add]
+  funext k
+  simp only [freqPart,LinearEquiv.apply_symm_apply,Pi.add_apply,Finset.mem_compl]
+  by_cases h : k ∈ K <;> simp [h]
+
+private theorem freqPart_energy {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u : ZMod J → ℂ)
+    (T : ℝ) (ht : ∀ k ∈ K, ‖ZMod.dft u k‖ ≤ T) :
+    (∑ n, ‖freqPart K u n‖^2) ≤ T^2 := by
+  classical
+  have h := cycle_parseval J (freqPart K u)
+  have he : ZMod.dft (freqPart K u) = (fun k => if k ∈ K then ZMod.dft u k else 0) := ZMod.dft.apply_symm_apply _
+  rw [he] at h
+  have hb := Finset.sum_le_sum (s := Finset.univ) (g := fun _ => T^2) (fun k _ =>
+    show ‖if k ∈ K then ZMod.dft u k else 0‖^2 ≤ T^2 by
+      by_cases hk : k ∈ K
+      · simpa only [hk,↓reduceIte] using pow_le_pow_left₀ (norm_nonneg _) (ht k hk) 2
+      · simpa only [hk,↓reduceIte,norm_zero,zero_pow (by decide : 2 ≠ 0)] using sq_nonneg T)
+  rw [h] at hb
+  apply le_of_mul_le_mul_left (a := (J:ℝ)) _ (by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne J))
+  simpa only [Finset.sum_const,Finset.card_univ,ZMod.card,nsmul_eq_mul] using hb
+
+private theorem box_injective (J A B : ℕ) (hB : B ≤ J) :
+    Set.InjOn (fun i : ℕ => ((A+i:ℕ):ZMod J)) (Finset.range B : Set ℕ) := by
+  intro i hi j hj he
+  have h := Nat.ModEq.add_left_cancel' A ((ZMod.natCast_eq_natCast_iff _ _ _).mp he)
+  simpa only [Nat.ModEq,Nat.mod_eq_of_lt ((Finset.mem_range.mp hi).trans_le hB),
+    Nat.mod_eq_of_lt ((Finset.mem_range.mp hj).trans_le hB)] using h
+
+private theorem cyclic_box_at (J A B : ℕ) (hB : B ≤ J) (u : ℕ → ℂ) (i : ℕ)
+    (hi : i ∈ Finset.range B) : boxOnCycle J A B u ((A+i:ℕ):ZMod J) = u (A+i) := by
+  unfold boxOnCycle
+  rw [Finset.sum_eq_single i]
+  · simp
+  · intro b hb hbi
+    exact ite_eq_right (fun he => hbi (box_injective J A B hB hb hi he))
+  · simp [hi]
+
+private theorem freqPart_box_test {J : ℕ} [NeZero J] (A B : ℕ) (hB : B ≤ J)
+    (K : Finset (ZMod J)) (u : ZMod J → ℂ) (T : ℝ) (hT : ∀ k ∈ K, ‖ZMod.dft u k‖ ≤ T)
+    (v : ℕ → ℂ) (V : ℝ) (hv : ∀ i ∈ Finset.range B, ‖v i‖ ≤ V) :
+    ‖∑ i ∈ Finset.range B, freqPart K u ((A+i:ℕ):ZMod J) * v i‖^2 ≤ T^2*((B:ℝ)*V^2) := by
+  let f := fun i : ℕ => ‖freqPart K u ((A+i:ℕ):ZMod J)‖
+  have h₁ : (∑ i ∈ Finset.range B, (f i)^2) ≤ T^2 := by
+    dsimp [f]
+    rw [←Finset.sum_image (f := fun k => ‖freqPart K u k‖^2) (box_injective J A B hB)]
+    exact (Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) (fun _ _ _ => sq_nonneg _)).trans
+      (freqPart_energy K u T hT)
+  have h₂ : (∑ i ∈ Finset.range B, ‖v i‖^2) ≤ (B:ℝ)*V^2 := by
+    simpa only [Finset.sum_const,Finset.card_range,nsmul_eq_mul] using
+      Finset.sum_le_sum (fun i hi => pow_le_pow_left₀ (norm_nonneg _) (hv i hi) 2)
+  have hs : ‖∑ i ∈ Finset.range B, freqPart K u ((A+i:ℕ):ZMod J)*v i‖ ≤ ∑ i ∈ Finset.range B, f i*‖v i‖ := by
+    simpa only [f,norm_mul] using norm_sum_le (Finset.range B) (fun i => freqPart K u ((A+i:ℕ):ZMod J)*v i)
+  exact (pow_le_pow_left₀ (norm_nonneg _) hs 2).trans ((Finset.sum_mul_sq_le_sq_mul_sq ..
+    ).trans (mul_le_mul h₁ h₂ (Finset.sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg T)))
+
+private theorem harmonic_le_nat (R : ℕ) : (harmonic R:ℝ) ≤ (R:ℝ) := by
+  have hh := Finset.sum_le_sum (s := Finset.Icc 1 R) (fun d hd =>
+    inv_le_one_of_one_le₀ (by exact_mod_cast (Finset.mem_Icc.mp hd).1 : (1:ℝ) ≤ d))
+  simpa [harmonic_eq_sum_Icc,Nat.card_Icc] using hh
+
+private theorem spectral_low_bound (N z y A B D R P : ℕ) (hcut : N < (z+1)^11)
+    (hA : 2 ≤ A) (hP : 0 < P) (hD : D ≤ P) (hR : R ≤ P) (ξ : ℂ) (hn : ‖ξ‖=1)
+    (hsep : ∀ l ∈ Finset.Icc 1 (D*R), (P:ℝ)⁻¹ ≤ ‖ξ^l-1‖) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*analyticPrefix D R (A+i) N z y‖ ≤ 30*(P:ℝ)^5 := by
+  have hP' : (1:ℝ) ≤ P := by exact_mod_cast hP
+  have hA' : (2:ℝ) ≤ A := by exact_mod_cast hA
+  have hlogA : (1/2:ℝ) ≤ Real.log A := by
+    have hh := Real.one_sub_inv_le_log_of_pos (by norm_num : (0:ℝ)<2)
+    norm_num at hh
+    exact hh.trans (Real.log_le_log (by norm_num) hA')
+  have hi : (Real.log A)⁻¹ ≤ 2 := by simpa using (inv_anti₀ (by norm_num : (0:ℝ)<1/2) hlogA)
+  have hl : Real.log (D:ℝ) ≤ (D:ℝ) := by
+    by_cases h : D=0
+    · simp [h]
+    · linarith only [Real.log_le_sub_one_of_pos (by exact_mod_cast Nat.pos_of_ne_zero h : (0:ℝ)<D)]
+  have h₁ : (D:ℝ)*Real.log D ≤ (P:ℝ)^2 := by
+    refine (mul_le_mul_of_nonneg_left hl (Nat.cast_nonneg D)).trans ?_
+    simpa only [sq] using (pow_le_pow_left₀ (Nat.cast_nonneg D) (by exact_mod_cast hD : (D:ℝ)≤P) 2)
+  have h₂ : (R:ℝ)*(harmonic R:ℝ)*5 ≤ (P:ℝ)^2*5 := by
+    apply mul_le_mul_of_nonneg_right _ (by norm_num)
+    refine (mul_le_mul_of_nonneg_left (harmonic_le_nat R) (Nat.cast_nonneg R)).trans ?_
+    simpa only [sq] using (pow_le_pow_left₀ (Nat.cast_nonneg R) (by exact_mod_cast hR : (R:ℝ)≤P) 2)
+  have h₃ : 2/(P:ℝ)⁻¹+1 ≤ 3*P := by rw [div_inv_eq_mul]; linarith
+  have hpr : (0:ℝ)<P := by exact_mod_cast hP
+  have hb := chen_low_divisor_minor_arcs N z y A B D R hcut hA ξ hn _ (inv_pos.mpr hpr) hsep
+  apply hb.trans
+  have hhar : (0:ℝ) ≤ harmonic R := by
+    exact_mod_cast (show (0:ℚ) ≤ harmonic R by rw [harmonic_eq_sum_Icc]; exact Finset.sum_nonneg (fun _ _ => by positivity))
+  have hh₁ := mul_le_mul h₁ h₂ (by positivity) (sq_nonneg (P:ℝ))
+  have hh₂ := mul_le_mul hh₁ h₃ (by positivity) (by positivity)
+  have hh₃ := mul_le_mul hi hh₂ (by
+    have hlogD : 0 ≤ Real.log (D:ℝ) := by
+      by_cases h : D=0
+      · simp [h]
+      · exact Real.log_nonneg (by exact_mod_cast Nat.one_le_iff_ne_zero.mpr h)
+    positivity) (by norm_num : (0:ℝ) ≤ 2)
+  exact hh₃.trans_eq (by ring)
+
+private noncomputable def minorGrid (J D R P : ℕ) [NeZero J] : Finset (ZMod J) := by
+  classical
+  exact Finset.univ.filter (fun k => ∀ l ∈ Finset.Icc 1 (D*R),
+    (P:ℝ)⁻¹ ≤ ‖ZMod.stdAddChar (-k)^l-1‖)
+
+private theorem grid_separation {J D R P : ℕ} [NeZero J] {k : ZMod J} (h : k ∈ minorGrid J D R P) :
+    ∀ l ∈ Finset.Icc 1 (D*R), (P:ℝ)⁻¹ ≤ ‖ZMod.stdAddChar (-k)^l-1‖ := by
+  unfold minorGrid at h
+  simp only [Finset.mem_filter] at h
+  exact h.2
+
+-- At every target the low-divisor minor arcs can be discarded against any bounded companion.
+theorem chen_box_discard_low_minor (J N z y A B D R P : ℕ) [NeZero J] (hcut : N < (z+1)^11)
+    (hA : 2 ≤ A) (hP : 0 < P) (hD : D ≤ P) (hR : R ≤ P) (hsize : P^12 ≤ B) (hB : B ≤ J)
+    (v : ℕ → ℂ) (V : ℝ) (hV : 0 ≤ V) (hv : ∀ i ∈ Finset.range B, ‖v i‖ ≤ V) :
+    let K := minorGrid J D R P
+    let lo := fun m => analyticPrefix D R m N z y
+    let major := freqPart Kᶜ (boxOnCycle J A B lo)
+    ‖∑ i ∈ Finset.range B, (lo (A+i) - major ((A+i:ℕ):ZMod J))*v i‖*(P:ℝ) ≤ 30*(B:ℝ)*V := by
+  classical
+  let K := minorGrid J D R P
+  let lo := fun m => analyticPrefix D R m N z y
+  let u := boxOnCycle J A B lo
+  have hu (k : ZMod J) (hk : k ∈ K) : ‖ZMod.dft u k‖ ≤ 30*(P:ℝ)^5 := by
+    rw [show u = boxOnCycle J A B lo from rfl,box_dft]
+    exact spectral_low_bound N z y A B D R P hcut hA hP hD hR _ (by simp [ZMod.stdAddChar_apply])
+      (grid_separation hk)
+  let e := ∑ i ∈ Finset.range B, freqPart K u ((A+i:ℕ):ZMod J)*v i
+  have hs := freqPart_box_test A B hB K u (30*(P:ℝ)^5) hu v V hv
+  change ‖e‖^2 ≤ _ at hs
+  have hh := mul_le_mul_of_nonneg_right hs (sq_nonneg (P:ℝ))
+  have hpow : (P:ℝ)^12 ≤ (B:ℝ) := by exact_mod_cast hsize
+  have hh' := mul_le_mul_of_nonneg_right hpow (show 0 ≤ 900*(B:ℝ)*V^2 by positivity)
+  have hbound : ‖e‖*(P:ℝ) ≤ 30*(B:ℝ)*V := by
+    apply (sq_le_sq₀ (by positivity) (by positivity)).mp
+    nlinarith only [hh,hh']
+  have he : (∑ i ∈ Finset.range B, (lo (A+i) - freqPart Kᶜ u ((A+i:ℕ):ZMod J))*v i) = e := by
+    refine Finset.sum_congr rfl (fun i hi => ?_)
+    have h := congrFun (freqPart_add_compl K u) ((A+i:ℕ):ZMod J)
+    change freqPart K u _ + freqPart Kᶜ u _ = boxOnCycle J A B lo _ at h
+    rw [cyclic_box_at J A B hB lo i hi] at h
+    rw [←h,add_sub_cancel_right]
+  change ‖∑ i ∈ Finset.range B, (lo (A+i) - freqPart Kᶜ u ((A+i:ℕ):ZMod J))*v i‖*(P:ℝ) ≤ _
+  rwa [he]
+
+-- A short geometric progression detects grid phases close to one.
+private theorem near_one_sum (v : ℂ) (T : ℕ) (hT : 0 < T) (hv : ‖v‖=1)
+    (hnear : ‖v-1‖ < (((2*T:ℕ):ℝ))⁻¹) :
+    (T:ℝ)/2 ≤ ‖∑ i ∈ Finset.range T, v^i‖ := by
+  have hpow (i : ℕ) : ‖v^i-1‖ ≤ (i:ℝ)*‖v-1‖ := by
+    induction i with
+    | zero => simp
+    | succ i ih =>
+      rw [show v^(i+1)-1 = (v^i-1)*v + (v-1) by rw [pow_succ]; ring]
+      have h := norm_add_le ((v^i-1)*v) (v-1)
+      rw [norm_mul,hv,mul_one] at h
+      push_cast; linarith only [h,ih]
+  have hpos : (0:ℝ) < T := by exact_mod_cast hT
+  have hnear' : ‖v-1‖*(2*(T:ℝ)) ≤ 1 := by
+    rw [←le_div_iff₀ (by positivity : 0 < 2*(T:ℝ))]
+    simpa only [Nat.cast_mul,Nat.cast_ofNat,one_div] using hnear.le
+  have each (i : ℕ) (hi : i ∈ Finset.range T) : ‖v^i-1‖ ≤ (1/2:ℝ) := by
+    have hz : (i:ℝ) ≤ T := by exact_mod_cast (Finset.mem_range.mp hi).le
+    linarith only [hpow i,mul_le_mul_of_nonneg_right hz (norm_nonneg (v-1)),hnear']
+  have hdiff : ‖(∑ i ∈ Finset.range T, v^i) - (T:ℂ)‖ ≤ (T:ℝ)/2 := by
+    have eq : (T:ℂ) = ∑ _i ∈ Finset.range T, (1:ℂ) := by simp
+    rw [eq,←Finset.sum_sub_distrib]
+    refine (norm_sum_le _ _).trans ((Finset.sum_le_sum each).trans_eq ?_)
+    simp; ring
+  have hrev := norm_sub_norm_le ((T:ℂ)) (∑ i ∈ Finset.range T, v^i)
+  rw [norm_sub_rev,Complex.norm_natCast] at hrev
+  linarith only [hrev,hdiff]
+
+private theorem sparse_fourier (J l T : ℕ) [NeZero J] (hl : 0 < l) (hwidth : l*T ≤ J) :
+    let S := (Finset.range T).image (fun i : ℕ => ((i*l:ℕ):ZMod J))
+    let f := fun x : ZMod J => if x ∈ S then (1:ℂ) else 0
+    (∀ k, ZMod.dft f k = ∑ i ∈ Finset.range T, (ZMod.stdAddChar (-k)^l)^i) ∧
+      ∑ k, ‖ZMod.dft f k‖^2 = (J:ℝ)*T := by
+  classical
+  let S := (Finset.range T).image (fun i : ℕ => ((i*l:ℕ):ZMod J))
+  let f := fun x : ZMod J => if x ∈ S then (1:ℂ) else 0
+  have hinj : Set.InjOn (fun i : ℕ => ((i*l:ℕ):ZMod J)) (Finset.range T : Set ℕ) := by
+    intro i hi j hj he
+    have small (a : ℕ) (ha : a ∈ Finset.range T) : a*l < J := by
+      exact (Nat.mul_lt_mul_of_pos_right (Finset.mem_range.mp ha) hl).trans_le ((Nat.mul_comm T l) ▸ hwidth)
+    have h := (ZMod.natCast_eq_natCast_iff' _ _ _).mp he
+    rw [Nat.mod_eq_of_lt (small i hi),Nat.mod_eq_of_lt (small j hj)] at h
+    exact Nat.eq_of_mul_eq_mul_right hl h
+  have hcard : S.card = T := (Finset.card_image_of_injOn hinj).trans (Finset.card_range T)
+  constructor
+  · intro k
+    change ZMod.dft f k = _
+    rw [ZMod.dft_apply]
+    simp only [f,smul_eq_mul,mul_ite,mul_one,mul_zero,←Finset.sum_filter,Finset.filter_mem_eq_inter,Finset.univ_inter]
+    rw [Finset.sum_image hinj]
+    apply Finset.sum_congr rfl
+    intro i _
+    rw [←pow_mul,←AddChar.map_nsmul_eq_pow,nsmul_eq_mul,mul_neg,Nat.mul_comm l i]
+  · change (∑ k, ‖ZMod.dft f k‖^2) = _
+    rw [cycle_parseval]
+    have hpoint (x : ZMod J) : ‖f x‖^2 = (if x ∈ S then (1:ℝ) else 0) := by
+      by_cases h : x ∈ S <;> simp [f,h]
+    simp only [hpoint,Finset.sum_boole,Finset.filter_mem_eq_inter,Finset.univ_inter,hcard]
+
+-- On a sufficiently fine grid the number of discarded frequencies is O(J D R/T).
+theorem major_grid_count (J D R T : ℕ) [NeZero J] (hT : 0 < T) (hwidth : (D*R)*T ≤ J) :
+    (((minorGrid J D R (2*T))ᶜ.card:ℕ):ℝ)*T ≤ 4*(D*R:ℕ)*(J:ℝ) := by
+  classical
+  let I := Finset.Icc 1 (D*R)
+  let bad := fun l : ℕ => Finset.univ.filter (fun k : ZMod J =>
+    ‖ZMod.stdAddChar (-k)^l-1‖ < (((2*T:ℕ):ℝ))⁻¹)
+  have hsub : (minorGrid J D R (2*T))ᶜ ⊆ I.biUnion bad := by
+    intro k hk
+    have h := Finset.mem_compl.mp hk
+    unfold minorGrid at h
+    simp only [Finset.mem_filter,Finset.mem_univ,true_and] at h
+    push Not at h
+    obtain ⟨l,hl,he⟩ := h
+    exact Finset.mem_biUnion.mpr ⟨l,hl,Finset.mem_filter.mpr ⟨Finset.mem_univ _,he⟩⟩
+  have hc (l : ℕ) (hl : l ∈ I) : ((bad l).card:ℝ)*T ≤ 4*(J:ℝ) := by
+    obtain ⟨hl₀,hle⟩ := Finset.mem_Icc.mp hl
+    let S := (Finset.range T).image (fun i : ℕ => ((i*l:ℕ):ZMod J))
+    let f := fun x : ZMod J => if x ∈ S then (1:ℂ) else 0
+    have ⟨hf,he⟩ := sparse_fourier J l T hl₀ ((Nat.mul_le_mul_right T hle).trans hwidth)
+    change ∀ k, ZMod.dft f k = _ at hf
+    change (∑ k, ‖ZMod.dft f k‖^2) = _ at he
+    have hlow (k : ZMod J) (hk : k ∈ bad l) : (T:ℝ)/2 ≤ ‖ZMod.dft f k‖ := by
+      rw [hf]
+      exact near_one_sum _ T hT (by simp [ZMod.stdAddChar_apply,norm_pow]) (Finset.mem_filter.mp hk).2
+    have hh := (Finset.sum_le_sum (s := bad l) (fun k hk => pow_le_pow_left₀ (by positivity : 0 ≤ (T:ℝ)/2) (hlow k hk) 2)).trans
+      (Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) (fun _ _ _ => sq_nonneg _))
+    rw [he] at hh
+    simp only [Finset.sum_const,nsmul_eq_mul] at hh
+    apply le_of_mul_le_mul_right (a := (T:ℝ)) _ (by exact_mod_cast hT)
+    linarith only [hh]
+  have hn := (Finset.card_le_card hsub).trans Finset.card_biUnion_le
+  have hh : (((minorGrid J D R (2*T))ᶜ.card:ℕ):ℝ) ≤ ∑ l ∈ I, ((bad l).card:ℝ) := by exact_mod_cast hn
+  have hs := Finset.sum_le_sum hc
+  rw [←Finset.sum_mul] at hs
+  refine (mul_le_mul_of_nonneg_right hh (Nat.cast_nonneg T)).trans (hs.trans_eq ?_)
+  simp [I,Nat.card_Icc]; ring
+
+-- Keep only major frequencies of the low-divisor block. The remaining arithmetic tail is exact.
+theorem chen_short_box_low_divisors (J N z y A B s : ℕ) [NeZero J] (hcut : N < (z+1)^11)
+    (hA : 2 ≤ A) (hs : 0 < s) (hsize : (8*s^3)^12 ≤ B) (hB : B ≤ J)
+    (v : ℕ → ℂ) (V : ℝ) (hV : 0 ≤ V) (hv : ∀ i ∈ Finset.range B, ‖v i‖ ≤ V) :
+    let K := minorGrid J s s (8*s^3)
+    let lo := fun m => analyticPrefix s s m N z y
+    let tail := fun m => analyticPrefix m (m+2) m N z y - lo m
+    let major := freqPart Kᶜ (boxOnCycle J A B lo)
+    Kᶜ.card*s ≤ J ∧
+    ‖∑ i ∈ Finset.range B, ((↑(normalizedLambda (A+i)*shiftedChenWeight N z y (A+i)):ℂ) -
+      (tail (A+i)+major ((A+i:ℕ):ZMod J)))*v i‖*(8*s^3:ℕ) ≤ 30*(B:ℝ)*V := by
+  let P := 8*s^3
+  have hp : 0 < P := by dsimp [P]; positivity
+  have hsP : s ≤ P := by
+    have h := Nat.le_self_pow (by decide : 3 ≠ 0) s
+    dsimp [P]; omega
+  have hsmall : s*s*(4*s^3) ≤ P^12 := by
+    have hsq : s^2 ≤ s^3 := Nat.pow_le_pow_right hs (by decide)
+    have h₁ : s*s ≤ P := by dsimp [P]; rw [←sq]; omega
+    exact (Nat.mul_le_mul h₁ (by dsimp [P]; omega : 4*s^3 ≤ P)).trans (by
+      rw [←sq]; exact Nat.pow_le_pow_right hp (by decide))
+  have hc := major_grid_count J s s (4*s^3) (by positivity) (hsmall.trans (hsize.trans hB))
+  rw [show 2*(4*s^3) = P by dsimp [P]; ring] at hc
+  have hc' : ((minorGrid J s s P)ᶜ.card)*(4*s^3) ≤ 4*(s*s)*J := by exact_mod_cast hc
+  constructor
+  · change ((minorGrid J s s P)ᶜ.card)*s ≤ J
+    apply Nat.le_of_mul_le_mul_right (c := 4*s^2) _ (by positivity)
+    nlinarith only [hc']
+  · have h := chen_box_discard_low_minor J N z y A B s s P hcut hA hp hsP hsP hsize hB v V hV hv
+    let lo := fun m => analyticPrefix s s m N z y
+    let major := freqPart (minorGrid J s s P)ᶜ (boxOnCycle J A B lo)
+    have he (i : ℕ) : (↑(normalizedLambda (A+i)*shiftedChenWeight N z y (A+i)):ℂ) -
+        (analyticPrefix (A+i) (A+i+2) (A+i) N z y-lo (A+i)+major ((A+i:ℕ):ZMod J)) =
+        lo (A+i)-major ((A+i:ℕ):ZMod J) := by
+      rw [analyticPrefix_full (A+i) N z y (by omega)]
+      ring
+    let act := fun m => (↑(normalizedLambda m*shiftedChenWeight N z y m):ℂ)
+    let rem := fun m => analyticPrefix m (m+2) m N z y-lo m
+    change ‖∑ i ∈ Finset.range B, (act (A+i)-(rem (A+i)+major ((A+i:ℕ):ZMod J)))*v i‖*(P:ℝ) ≤ _
+    change ‖∑ i ∈ Finset.range B, (lo (A+i)-major ((A+i:ℕ):ZMod J))*v i‖*(P:ℝ) ≤ _ at h
+    have eq : (∑ i ∈ Finset.range B, (act (A+i)-(rem (A+i)+major ((A+i:ℕ):ZMod J)))*v i) =
+        ∑ i ∈ Finset.range B, (lo (A+i)-major ((A+i:ℕ):ZMod J))*v i :=
+      Finset.sum_congr rfl (fun i _ => congrArg (·*v i) (he i))
+    rwa [eq]
 
 end Conjectures.Goldbach.ChenWindow
