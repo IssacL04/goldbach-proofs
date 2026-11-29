@@ -8243,6 +8243,523 @@ theorem chen_forward_rough_eighth_count (ε : ℝ) (hε : 0<ε) (hεa : ε<Taske
   have hprod := mul_le_mul hmass hmain hcoef ((by positivity : 0≤(x:ℝ)/2).trans hmass)
   linarith only [hprod,hfin,herr,forwardRough_count x (by omega)]
 
+open Finset GoldbachRoughFifth OAI.LargePrimeGaps
+open MathlibNt.SieveTheory MathlibNt.SieveTheory.LinearSieve MathlibNt.SieveTheory.SwitchingPrinciple
+open Taske724d7d203de1af512de02c5_chen_A2_upper_aux
+open Taske724d7d203de1af512de02c5_chen_A2_upper_aux.A2PerP
+open Taske724d7d203de1af512de02c5_chen_triple_switch_aux
+
+-- The prime variable is kept between the published BV endpoints. Its forward
+-- translate lies four units to the right of the reverse-shift dyadic range.
+private noncomputable def mediumPrimeSet (x p : ℕ) : Finset ℕ :=
+  (Ioc (a2l x) (a2u x)).filter fun q => q.Prime ∧ p∣q+2
+
+private noncomputable def forwardMediumSieve (x p y : ℕ) : BoundingSieve :=
+  { perPSieve x p y with
+    support := (mediumPrimeSet x p).image (fun q => (q+2)/p)
+    weights := fun m => Real.log ((p*m-2:ℕ):ℝ)
+    weights_nonneg := fun _ => Real.log_natCast_nonneg _ }
+
+private theorem medium_recover {x p q : ℕ} (hq : q∈mediumPrimeSet x p) :
+    p*((q+2)/p)=q+2 := Nat.mul_div_cancel' (mem_filter.mp hq).2.2
+
+private theorem medium_mult {x p y d : ℕ} (hp : 3≤p) (hd : 0<d) :
+    (forwardMediumSieve x p y).multSum d =
+      bvAPMass bvPrimeWeight (a2l x) (a2u x) (p*d) (p*d-2) := by
+  classical
+  have hinj : Set.InjOn (fun q : ℕ => (q+2)/p) (mediumPrimeSet x p : Set ℕ) := by
+    intro a ha b hb hh
+    have he := congrArg (fun t => p*t) hh
+    exact Nat.add_right_cancel ((medium_recover ha).symm.trans (he.trans (medium_recover hb)))
+  unfold BoundingSieve.multSum bvAPMass
+  simp only [forwardMediumSieve]
+  rw [sum_image hinj]
+  unfold mediumPrimeSet
+  rw [sum_filter,sum_filter]
+  apply sum_congr rfl
+  intro q _
+  have hpd : 3≤p*d := hp.trans (Nat.le_mul_of_pos_right _ hd)
+  have hmod := TSw_shift_mod (n:=q) hpd
+  simp only [←hmod]
+  by_cases hdp : p*d∣q+2
+  · have hpq : p∣q+2 := (dvd_mul_right p d).trans hdp
+    have hqd : d∣(q+2)/p := (Nat.dvd_div_iff_mul_dvd hpq).mpr (by simpa [Nat.mul_comm] using hdp)
+    have he : p*((q+2)/p)=q+2 := Nat.mul_div_cancel' hpq
+    by_cases hq : q.Prime <;> simp [hdp,hpq,hqd,hq,bvPrimeWeight,he]
+  · by_cases hpq : p∣q+2
+    · have hqd : ¬d∣(q+2)/p := fun h => hdp (by simpa [Nat.mul_comm] using (Nat.dvd_div_iff_mul_dvd hpq).mp h)
+      by_cases hq : q.Prime <;> simp [hdp,hpq,hqd,hq]
+    · simp [hdp,hpq]
+
+private theorem medium_rem {x p y d : ℕ} (hpp : p.Prime) (hp : 2<p) (hy : y≤p)
+    (hd : d∣a2OddProd y) :
+    |(forwardMediumSieve x p y).rem d| ≤
+      (endpointError (a2u x:ℝ) (p*d):ℝ)+(endpointError (a2l x:ℝ) (p*d):ℝ)+
+        (Chebyshev.psi (a2u x) - Chebyshev.theta (a2u x)) := by
+  have hd0 := Nat.pos_of_dvd_of_pos hd (a2OddProd_pos y)
+  have hpd : 3≤p*d := hp.trans_le (Nat.le_mul_of_pos_right _ hd0)
+  have hc : p.Coprime d := by
+    apply hpp.coprime_iff_not_dvd.mpr
+    intro hq
+    have hh := Nat.mem_primeFactors.mpr ⟨hpp,hq.trans hd,(a2OddProd_squarefree y).ne_zero⟩
+    rw [a2OddProd_factors] at hh
+    exact (not_lt_of_ge hy) (a2_mem_oddPrimes hh).2.2
+  have hp2 := Nat.coprime_two_left.mpr (hpp.odd_of_ne_two (by omega))
+  have hcc := hp2.mul_right ((a2OddProd_coprime_two y).coprime_dvd_right hd)
+  have hres : (p*d-2).Coprime (p*d) := (Nat.coprime_self_sub_left (by omega)).mpr hcc
+  have hr : p*d-2<p*d := by omega
+  have hφ : ((p*d).totient:ℝ) = ((p:ℝ)-1)*(d.totient:ℝ) := by
+    rw [Nat.totient_mul hc,Nat.totient_prime hpp,Nat.cast_mul,Nat.cast_sub hpp.one_le,Nat.cast_one]
+  have he (v : ℕ) :
+      |bvAPMass ArithmeticFunction.vonMangoldt 0 v (p*d) (p*d-2) - (v:ℝ)/(p*d).totient| ≤ (endpointError v (p*d):ℝ) := by
+    exact endpointClassError_le v (Nat.mod_lt _ (by omega))
+      ((ZMod.coprime_mod_iff_coprime _ _).mpr hres)
+  have hlu : a2l x≤ a2u x := by unfold a2l a2u; omega
+  have h := bvAPMass_prime_error_from_prefix hlu (le_refl (a2u x)) (p*d) (p*d-2) (fun v => (v:ℝ)/(p*d).totient)
+  have hh := h.trans (add_le_add (add_le_add (he _) (he _)) le_rfl)
+  rw [←sub_div,hφ] at hh
+  unfold BoundingSieve.rem
+  rw [medium_mult hp hd0]
+  change |_- ((d.totient:ℝ))⁻¹ * ((((a2u x:ℕ):ℝ)-((a2l x:ℕ):ℝ))/((p:ℝ)-1))| ≤ _
+  rw [show ((d.totient:ℝ))⁻¹ * ((((a2u x:ℕ):ℝ)-((a2l x:ℕ):ℝ))/((p:ℝ)-1)) =
+    ((((a2u x:ℕ):ℝ)-((a2l x:ℕ):ℝ))/(((p:ℝ)-1)*(d.totient:ℝ))) by
+      rw [div_mul_eq_div_div]; ring]
+  exact hh
+
+private noncomputable def forwardMedium (x p : ℕ) : Finset ℕ := by
+  classical
+  exact (mediumPrimeSet x p).filter fun q => ∀ r∈(q+2).primeFactors, Taske724d7d203de1af512de02c5_z x ≤ r
+
+private theorem mem_forwardMedium {x p q : ℕ} : q∈forwardMedium x p ↔
+    q∈mediumPrimeSet x p ∧ ∀ r∈(q+2).primeFactors, Taske724d7d203de1af512de02c5_z x ≤ r := by
+  simp only [forwardMedium,mem_filter]
+
+private theorem medium_sift {x p y : ℕ} (hx : 4≤x) (hy : y≤Taske724d7d203de1af512de02c5_z x) :
+    ((forwardMedium x p).card:ℝ)*Real.log ((x/2:ℕ):ℝ) ≤ (forwardMediumSieve x p y).siftedSum := by
+  classical
+  let P := a2OddProd y
+  let S := forwardMediumSieve x p y
+  let f (q : ℕ) : ℝ := if P.Coprime ((q+2)/p) then Real.log (q:ℝ) else 0
+  have hinj : Set.InjOn (fun q : ℕ => (q+2)/p) (mediumPrimeSet x p : Set ℕ) := by
+    intro a ha b hb hh
+    exact Nat.add_right_cancel ((medium_recover ha).symm.trans ((congrArg (fun t => p*t) hh).trans (medium_recover hb)))
+  have he : S.siftedSum = ∑ q ∈ mediumPrimeSet x p, f q := by
+    unfold BoundingSieve.siftedSum
+    change (∑ m ∈ (mediumPrimeSet x p).image (fun q => (q+2)/p), if P.Coprime m then Real.log ((p*m-2:ℕ):ℝ) else 0) = _
+    rw [sum_image hinj]
+    refine sum_congr rfl fun q hq => ?_
+    simp only [f,medium_recover hq,Nat.add_sub_cancel]
+  change _ ≤ S.siftedSum
+  rw [he,←nsmul_eq_mul,←sum_const]
+  apply le_trans _ (sum_le_sum_of_subset_of_nonneg (show forwardMedium x p ⊆ mediumPrimeSet x p from fun _ h => (mem_forwardMedium.mp h).1)
+    (f:=f) fun q _ _ => by dsimp only [f]; split <;> first | exact Real.log_natCast_nonneg _ | rfl)
+  apply sum_le_sum
+  intro q hq
+  obtain ⟨hqp,hrough⟩ := mem_forwardMedium.mp hq
+  obtain ⟨hqI,_,hdp⟩ := mem_filter.mp hqp
+  have hcop : P.Coprime ((q+2)/p) := by
+    by_contra hc
+    obtain ⟨r,hr,hd⟩ := Nat.exists_prime_and_dvd (show P.gcd ((q+2)/p) ≠ 1 from hc)
+    have hrP := hd.trans (Nat.gcd_dvd_left P _)
+    have hrq := (hd.trans (Nat.gcd_dvd_right P _)).trans (Nat.div_dvd_of_dvd hdp)
+    have hrf := Nat.mem_primeFactors.mpr ⟨hr,hrq,by omega⟩
+    have hPfac := Nat.mem_primeFactors.mpr ⟨hr,hrP,(a2OddProd_squarefree y).ne_zero⟩
+    change r∈(a2OddProd y).primeFactors at hPfac
+    rw [a2OddProd_factors] at hPfac
+    exact (not_lt_of_ge (hy.trans (hrough r hrf))) (a2_mem_oddPrimes hPfac).2.2
+  dsimp only [f]
+  rw [ite_eq_left hcop]
+  have hleft := (mem_Ioc.mp hqI).1
+  unfold a2l at hleft
+  exact Real.log_le_log (by exact_mod_cast (by omega : 0<x/2)) (by exact_mod_cast (by omega : x/2≤q))
+
+-- The following single-prime upper sieve uses the verified A2PerP argument
+-- with the forward residue calculation above.
+theorem chen_forward_medium_prime_upper
+    (ε : ℝ) (hε : 0 < ε) :
+    ∃ D₀ : ℕ, ∀ x p D : ℕ, ∀ s : ℝ, D₀ ≤ D → 2 ≤ D → 4 ≤ x → p.Prime → 2 < p → Taske724d7d203de1af512de02c5_z x ≤ p →
+      3 / 2 ≤ s → s ≤ 3 →
+      let y := ⌈(D : ℝ) ^ (1 / s)⌉₊
+      2 ≤ y → y ≤ Taske724d7d203de1af512de02c5_z x →
+      ((forwardMedium x p).card : ℝ) * Real.log ((x / 2 : ℕ) : ℝ) ≤
+        (2 * Real.exp Real.eulerMascheroniConstant / s + ε) * Taske724d7d203de1af512de02c5_V y *
+            ((((a2u x : ℕ) : ℝ) - ((a2l x : ℕ) : ℝ)) / ((p : ℝ) - 1)) +
+          ∑ d ∈ (Finset.Icc 1 D).filter (fun d => d ∣ a2OddProd y),
+            ((endpointError (a2u x : ℝ) (p * d) : ℝ) + (endpointError (a2l x : ℝ) (p * d) : ℝ) +
+              (Chebyshev.psi (a2u x) - Chebyshev.theta (a2u x))) := by
+  obtain ⟨K,hK,hlocal⟩ := A2Glue.perP_local
+  obtain ⟨D₀, hgen⟩ := A2Upper.upper_general hK hε
+  refine ⟨max D₀ 2, ?_⟩
+  intro x p D s hD hD2 hx hpp hp2 hpz hs1 hs2 y hy2 hyz
+  have hcut : ∀ q ∈ (a2OddProd y).primeFactors, q < y := by
+    intro q hq
+    rw [a2OddProd_factors] at hq
+    exact (a2_mem_oddPrimes hq).2.2
+  have hmain : (perPSieve x p y).mainSum (upperRosserWeight (a2OddProd y) D) ≤
+      (2 * Real.exp Real.eulerMascheroniConstant / s + ε) *
+        suzukiVProduct (perPSieve x p y) (y : ℝ) :=
+    hgen D (le_trans (le_max_left _ _) hD) (perPSieve x p y) (hlocal x p y) s hs1 hs2 hy2 hcut
+  have hyD : y ≤ D := by
+    have h1 : (D : ℝ) ^ (1 / s) ≤ (D : ℝ) ^ (1 : ℝ) :=
+      Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast (by omega : 1 ≤ D))
+        ((div_le_one (by linarith)).mpr (by linarith))
+    rw [Real.rpow_one] at h1
+    exact Nat.ceil_le.mpr h1
+  have hcert : IsUpperRosserCertificate (a2OddProd y) D := by
+    refine upperRosserWeight_certificate (a2OddProd_squarefree y) (a2OddProd_squarefree y).ne_zero
+      (by omega) ?_
+    intro q hq
+    have := hcut q hq
+    omega
+  have hsift : (forwardMediumSieve x p y).siftedSum ≤
+      (forwardMediumSieve x p y).totalMass *
+          (forwardMediumSieve x p y).mainSum (upperRosserWeight (a2OddProd y) D) +
+        upperErrSum (forwardMediumSieve x p y) D (upperRosserWeight (a2OddProd y) D) :=
+    siftedSum_le_mainSum_add_upperErrSum_upperRosser D hcert
+  have herr : upperErrSum (forwardMediumSieve x p y) D (upperRosserWeight (a2OddProd y) D) ≤
+      ∑ d ∈ (Finset.Icc 1 D).filter (fun d => d ∣ a2OddProd y),
+        ((endpointError (a2u x : ℝ) (p * d) : ℝ) + (endpointError (a2l x : ℝ) (p * d) : ℝ) +
+          (Chebyshev.psi (a2u x) - Chebyshev.theta (a2u x))) := by
+    unfold upperErrSum
+    calc
+      _ ≤ ∑ d ∈ (a2OddProd y).divisors with d < D, |(forwardMediumSieve x p y).rem d| := by
+          apply Finset.sum_le_sum
+          intro d _
+          exact mul_le_of_le_one_left (abs_nonneg _) (abs_upperRosserWeight_le_one _ _ _)
+      _ ≤ _ := by
+          apply Finset.sum_le_sum_of_subset_of_nonneg
+          · intro d hd
+            obtain ⟨hd1, hd2⟩ := Finset.mem_filter.mp hd
+            have hdv := Nat.mem_divisors.mp hd1
+            exact Finset.mem_filter.mpr ⟨Finset.mem_Icc.mpr
+              ⟨Nat.pos_of_dvd_of_pos hdv.1 (a2OddProd_pos y), Nat.le_of_lt hd2⟩, hdv.1⟩
+          · intro d _ _
+            exact abs_nonneg _
+      _ ≤ _ := by
+          apply Finset.sum_le_sum
+          intro d hd
+          exact medium_rem hpp hp2 (le_trans hyz hpz) (Finset.mem_filter.mp hd).2
+  have hmass : 0 ≤ (forwardMediumSieve x p y).totalMass := by
+    change 0 ≤ (((a2u x : ℕ) : ℝ) - ((a2l x : ℕ) : ℝ)) / ((p : ℝ) - 1)
+    have hlu : a2l x ≤ a2u x := by unfold a2l a2u; omega
+    have hpm : (0 : ℝ) < (p : ℝ) - 1 := by
+      have : (2 : ℝ) < (p : ℝ) := by exact_mod_cast hp2
+      linarith
+    have : (0 : ℝ) ≤ ((a2u x : ℕ) : ℝ) - ((a2l x : ℕ) : ℝ) := by
+      rw [← Nat.cast_sub hlu]
+      exact Nat.cast_nonneg _
+    positivity
+  have hcard := medium_sift (p:=p) hx hyz
+  calc
+    ((forwardMedium x p).card : ℝ) * Real.log ((x / 2 : ℕ) : ℝ)
+      ≤ (forwardMediumSieve x p y).siftedSum := hcard
+    _ ≤ (forwardMediumSieve x p y).totalMass *
+          (forwardMediumSieve x p y).mainSum (upperRosserWeight (a2OddProd y) D) +
+        upperErrSum (forwardMediumSieve x p y) D (upperRosserWeight (a2OddProd y) D) := hsift
+    _ ≤ (forwardMediumSieve x p y).totalMass *
+          ((2 * Real.exp Real.eulerMascheroniConstant / s + ε) * Taske724d7d203de1af512de02c5_V y) +
+        ∑ d ∈ (Finset.Icc 1 D).filter (fun d => d ∣ a2OddProd y),
+          ((endpointError (a2u x : ℝ) (p * d) : ℝ) + (endpointError (a2l x : ℝ) (p * d) : ℝ) +
+            (Chebyshev.psi (a2u x) - Chebyshev.theta (a2u x))) := by
+        rw [perP_suzukiVProduct] at hmain
+        exact add_le_add (mul_le_mul_of_nonneg_left hmain hmass) herr
+    _ = (2 * Real.exp Real.eulerMascheroniConstant / s + ε) * Taske724d7d203de1af512de02c5_V y *
+          ((((a2u x : ℕ) : ℝ) - ((a2l x : ℕ) : ℝ)) / ((p : ℝ) - 1)) +
+        ∑ d ∈ (Finset.Icc 1 D).filter (fun d => d ∣ a2OddProd y),
+          ((endpointError (a2u x : ℝ) (p * d) : ℝ) + (endpointError (a2l x : ℝ) (p * d) : ℝ) +
+            (Chebyshev.psi (a2u x) - Chebyshev.theta (a2u x))) := by
+        have hmass' : (forwardMediumSieve x p y).totalMass =
+            (((a2u x : ℕ) : ℝ) - ((a2l x : ℕ) : ℝ)) / ((p : ℝ) - 1) := rfl
+        rw [hmass']
+        ring
+
+
+private theorem medium_window_boundary (x p : ℕ) (hx : 8≤x) :
+    (((Ioc (x/2) x).filter fun n => (n-2).Prime ∧ p∣n ∧
+      ∀ r∈n.primeFactors, Taske724d7d203de1af512de02c5_z x ≤ r).card) ≤ (forwardMedium x p).card+4 := by
+  classical
+  let A := (Ioc (x/2) x).filter fun n => (n-2).Prime ∧ p∣n ∧
+    ∀ r∈n.primeFactors, Taske724d7d203de1af512de02c5_z x ≤ r
+  let T := (forwardMedium x p).image fun q => q+2
+  have hs : A ⊆ T ∪ Ioc (x/2) (x/2+4) := by
+    intro n hn
+    obtain ⟨hi,hq,hp,hr⟩ := mem_filter.mp hn
+    obtain ⟨hl,hu⟩ := mem_Ioc.mp hi
+    by_cases hb : n≤x/2+4
+    · exact mem_union_right _ (mem_Ioc.mpr ⟨hl,hb⟩)
+    have he : n-2+2=n := by omega
+    apply mem_union_left
+    apply mem_image.mpr
+    refine ⟨n-2,mem_forwardMedium.mpr ⟨?_,by simpa only [he] using hr⟩,he⟩
+    apply mem_filter.mpr
+    refine ⟨mem_Ioc.mpr ⟨?_,?_⟩,hq,he ▸ hp⟩
+    · unfold a2l; omega
+    · unfold a2u; omega
+  have hcard : (Ioc (x/2) (x/2+4)).card = 4 := by simp [Nat.card_Ioc]
+  change A.card ≤ _
+  exact (card_le_card hs).trans ((card_union_le _ _).trans
+    (Nat.add_le_add card_image_le (le_of_eq hcard)))
+
+
+private noncomputable abbrev mediumLimit (x : ℕ) : ℝ := (x:ℝ)^(499/1000:ℝ)
+private noncomputable abbrev mediumPrimes (x : ℕ) :=
+  (Icc (Taske724d7d203de1af512de02c5_z x) (Taske724d7d203de1af512de02c5_root x)).filter Nat.Prime
+
+-- Summing the medium-prime sieve levels gives the same logarithmic integral
+-- as the published Chen constant. Here the common level is exactly x^0.499.
+theorem chen_medium_reciprocal_sum (η : ℝ) (hη : 0<η) : ∀ᶠ x : ℕ in Filter.atTop,
+    (∑ p ∈ mediumPrimes x, (1:ℝ)/(((p:ℝ)-1)*Real.log (mediumLimit x/p))) ≤
+      (1+η) * (1/Real.log (mediumLimit x)) * Real.log ((8/3:ℝ)*(3-8/1000)/(4/3-8/1000)) := by
+  filter_upwards [A2B.a2b η hη,Filter.eventually_ge_atTop (8:ℕ)] with x h hx
+  let Z := Taske724d7d203de1af512de02c5_z x
+  let R := Taske724d7d203de1af512de02c5_root x
+  let L := Real.log (x:ℝ)
+  let D := mediumLimit x
+  let B : ℝ := (8/3)*(3-8/1000)/(4/3-8/1000)
+  have hB : 1<B := by norm_num [B]
+  have hx1 : 1<(x:ℝ) := by exact_mod_cast (by omega : 1<x)
+  have hL : 0<L := Real.log_pos hx1
+  have hD : Real.log D=(499/1000)*L := Real.log_rpow (zero_lt_one.trans hx1) _
+  have hDpos : 0<Real.log D := by rw [hD]; positivity
+  have hlead : 0 ≤ (1+η)*(1/Real.log D) := by positivity
+  change (∑ p ∈ mediumPrimes x, _) ≤ (1+η)*(1/Real.log D)*Real.log B
+  by_cases hZR : Z≤R
+  · have hZpos : (0:ℝ)<Z := (Real.rpow_pos_of_pos (zero_lt_one.trans hx1) (1/8:ℝ)).trans_le (Nat.le_ceil _)
+    have hRpos := hZpos.trans_le (show (Z:ℝ)≤R by exact_mod_cast hZR)
+    have hZ : L/8 ≤ Real.log (Z:ℝ) := calc
+      _ = Real.log ((x:ℝ)^(1/8:ℝ)) := by rw [Real.log_rpow (zero_lt_one.trans hx1)]; dsimp only [L]; ring
+      _ ≤ _ := Real.log_le_log (by positivity) (Nat.le_ceil _)
+    have hR : Real.log (R:ℝ) ≤ L/3 := calc
+      _ ≤ Real.log ((x:ℝ)^(1/3:ℝ)) := Real.log_le_log hRpos (Nat.floor_le (by positivity))
+      _ = _ := by rw [Real.log_rpow (zero_lt_one.trans hx1)]; dsimp only [L]; ring
+    have hzlog : 0<Real.log (Z:ℝ) := by linarith only [hZ,hL]
+    have hlogzr := Real.log_le_log hZpos (show (Z:ℝ)≤R by exact_mod_cast hZR)
+    have hsep : 0<Real.log D-Real.log (R:ℝ) := by linarith only [hD,hR,hL]
+    have hn : 0<Real.log (R:ℝ)*(Real.log D-Real.log (Z:ℝ)) := mul_pos (hzlog.trans_le hlogzr) (by linarith only [hsep,hlogzr])
+    have hden : 0<Real.log (Z:ℝ)*(Real.log D-Real.log (R:ℝ)) := mul_pos hzlog hsep
+    have htop := mul_le_mul hR (sub_le_sub (le_refl (Real.log D)) hZ) (by linarith only [hsep,hlogzr]) (by positivity : 0≤L/3)
+    have hbot := mul_le_mul hZ (sub_le_sub le_rfl hR) (by linarith only [hL,hD] : 0≤Real.log D-L/3) hzlog.le
+    have hratio : Real.log (R:ℝ)*(Real.log D-Real.log (Z:ℝ))/
+        (Real.log (Z:ℝ)*(Real.log D-Real.log (R:ℝ))) ≤ B := by
+      apply (div_le_iff₀ hden).mpr
+      apply htop.trans
+      calc _ = B*(L/8*(Real.log D-L/3)) := by rw [hD]; dsimp only [B]; ring
+           _ ≤ _ := mul_le_mul_of_nonneg_left hbot (zero_lt_one.trans hB).le
+    have hh := h D (Real.rpow_le_rpow_of_exponent_le hx1.le (by norm_num : (9/20:ℝ)≤499/1000))
+      (Real.rpow_le_rpow_of_exponent_le hx1.le (by norm_num : (499/1000:ℝ)≤1/2))
+    exact hh.trans (mul_le_mul_of_nonneg_left (Real.log_le_log (div_pos hn hden) hratio) hlead)
+  · have he : mediumPrimes x=∅ := by
+      unfold mediumPrimes
+      rw [Icc_eq_empty (by exact hZR),filter_empty]
+    rw [he,sum_empty]
+    exact mul_nonneg hlead (Real.log_nonneg hB.le)
+
+private noncomputable abbrev mediumLevel (x p : ℕ) := ⌊mediumLimit x/(p:ℝ)⌋₊
+private noncomputable abbrev mediumCut (x p : ℕ) := ⌈((mediumLevel x p:ℕ):ℝ)^(1/3:ℝ)⌉₊
+private noncomputable abbrev mediumEndpoint (x q : ℕ) : ℝ :=
+  (endpointError (a2u x:ℝ) q:ℝ)+(endpointError (a2l x:ℝ) q:ℝ)+(Chebyshev.psi (a2u x)-Chebyshev.theta (a2u x))
+private noncomputable abbrev mediumError (x p : ℕ) : ℝ :=
+  ∑ d ∈ (Icc 1 (mediumLevel x p)).filter (fun d => d ∣ a2OddProd (mediumCut x p)), mediumEndpoint x (p*d)
+
+private lemma mediumCut_le_z {x p : ℕ} (hx : 1≤x) (hpz : Taske724d7d203de1af512de02c5_z x≤p) :
+    mediumCut x p ≤ Taske724d7d203de1af512de02c5_z x := by
+  let Z := Taske724d7d203de1af512de02c5_z x
+  have hx' : (1:ℝ)≤x := by exact_mod_cast hx
+  have hz : (x:ℝ)^(1/8:ℝ) ≤ (Z:ℝ) := Nat.le_ceil _
+  have hz1 := (Real.one_le_rpow hx' (by norm_num : 0≤(1/8:ℝ))).trans hz
+  have hzp : (Z:ℝ)≤p := by exact_mod_cast hpz
+  have h4 : mediumLimit x≤(Z:ℝ)^4 := calc
+    _ ≤ (x:ℝ)^(1/2:ℝ) := Real.rpow_le_rpow_of_exponent_le hx' (by norm_num)
+    _ = ((x:ℝ)^(1/8:ℝ))^4 := by rw [←Real.rpow_mul_natCast (by positivity)]; norm_num
+    _ ≤ _ := pow_le_pow_left₀ (by positivity) hz 4
+  have hZ3 : (mediumLevel x p:ℝ) ≤ (Z:ℝ)^3 := calc
+    _ ≤ mediumLimit x/(p:ℝ) := Nat.floor_le (by unfold mediumLimit; positivity)
+    _ ≤ _ := (div_le_iff₀ (by linarith only [hz1,hzp] : (0:ℝ)<p)).mpr
+      (h4.trans (by calc (Z:ℝ)^4 = (Z:ℝ)^3*Z := by ring
+                         _ ≤ _ := mul_le_mul_of_nonneg_left hzp (by positivity)))
+  apply Nat.ceil_le.mpr
+  apply (Real.rpow_le_rpow (by positivity) hZ3 (by norm_num : 0≤(1/3:ℝ))).trans_eq
+  rw [←Real.rpow_natCast,←Real.rpow_mul (by positivity)]
+  norm_num [Z]
+
+private theorem oddProduct_dvd_of_le {u v : ℕ} (huv : u≤v) : a2OddProd u ∣ a2OddProd v := by
+  apply prod_dvd_prod_of_subset
+  intro p hp
+  obtain ⟨hi,hh⟩ := mem_filter.mp hp
+  exact mem_filter.mpr ⟨Icc_subset_Icc_right (Nat.sub_le_sub_right huv _) hi,hh⟩
+
+theorem chen_medium_endpoint_errors : ∃ C : ℝ, 0<C ∧ ∀ᶠ x : ℕ in Filter.atTop,
+    ∑ p ∈ mediumPrimes x, mediumError x p ≤ C*x*(Real.log x)^(-(4:ℝ)) := by
+  classical
+  obtain ⟨C,hC,he⟩ := A2Glue.glue_error_sum
+  refine ⟨C,hC,?_⟩
+  filter_upwards [he,Filter.eventually_ge_atTop (1:ℕ)] with x herr hx
+  let Z := Taske724d7d203de1af512de02c5_z x
+  let D (p : ℕ) := ⌊(Z:ℝ)^Taske724d7d203de1af512de02c5_chen_A1_lower_aux_s0/(p:ℝ)⌋₊
+  let Y (p : ℕ) := if 3/2 ≤ Real.log (D p)/Real.log Z then Z else ⌈(D p:ℝ)^(2/3:ℝ)⌉₊
+  change (∑ p ∈ mediumPrimes x, ∑ d ∈ (Icc 1 (D p)).filter (fun d => d∣a2OddProd (Y p)), mediumEndpoint x (p*d)) ≤ _ at herr
+  apply le_trans _ herr
+  apply sum_le_sum
+  intro p hp
+  obtain ⟨hpr,hpp⟩ := mem_filter.mp hp
+  have hz : (x:ℝ)^(1/8:ℝ) ≤ (Z:ℝ) := Nat.le_ceil _
+  have hD : mediumLevel x p≤D p := by
+    apply Nat.floor_le_floor
+    apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg _)
+    calc mediumLimit x = ((x:ℝ)^(1/8:ℝ))^(499/125:ℝ) := by
+           rw [←Real.rpow_mul (by positivity)]; norm_num [mediumLimit]
+         _ ≤ _ := by rw [Taske724d7d203de1af512de02c5_chen_A1_lower_aux_s0_eq]; exact Real.rpow_le_rpow (by positivity) hz (by norm_num)
+  have hY : mediumCut x p≤Y p := by
+    dsimp only [Y]
+    split
+    · exact mediumCut_le_z hx (mem_Icc.mp hpr).1
+    · apply Nat.ceil_le_ceil
+      by_cases h : D p=0
+      · have h' : mediumLevel x p=0 := Nat.eq_zero_of_le_zero (h ▸ hD)
+        rw [h,h']; norm_num
+      · have h1 : (1:ℝ)≤ D p := by exact_mod_cast (by omega : 1≤D p)
+        exact (Real.rpow_le_rpow (by positivity) (show (mediumLevel x p:ℝ)≤D p by exact_mod_cast hD)
+          (by norm_num : 0≤(1/3:ℝ))).trans (Real.rpow_le_rpow_of_exponent_le h1 (by norm_num))
+  apply sum_le_sum_of_subset_of_nonneg
+  · intro d hd
+    obtain ⟨hi,hdiv⟩ := mem_filter.mp hd
+    exact mem_filter.mpr ⟨Icc_subset_Icc_right hD hi,hdiv.trans (oddProduct_dvd_of_le hY)⟩
+  · intro d _ _
+    exact add_nonneg (add_nonneg (endpointError _ _).coe_nonneg (endpointError _ _).coe_nonneg)
+      (sub_nonneg.mpr (Chebyshev.theta_le_psi _))
+
+-- The same Rosser parameter s=3 works for every medium prime. The rounded
+-- level still has the logarithm required by the reciprocal-prime sum.
+private theorem medium_level_grows (K : ℕ) (η : ℝ) (hη : 0<η) :
+    ∀ᶠ x : ℕ in Filter.atTop, ∀ p ∈ mediumPrimes x,
+      K≤ mediumLevel x p ∧ 2≤ mediumCut x p ∧
+      0<Real.log (mediumLevel x p:ℝ) ∧ 0<Real.log (mediumLimit x/p) ∧
+      Real.log (mediumLimit x/p) ≤ (1+η)*Real.log (mediumLevel x p:ℝ) := by
+  let B := max (max K 8) ⌈Real.exp (Real.log 2/η)⌉₊
+  have hg := ((tendsto_rpow_atTop (by norm_num : 0<(1/8:ℝ))).comp
+    (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (B:ℝ)
+  filter_upwards [hg,Filter.eventually_ge_atTop (1:ℕ)] with x hpow hx
+  intro p hp
+  have hx1 : (1:ℝ)≤x := by exact_mod_cast hx
+  have hpp := (mem_filter.mp hp).2
+  have hp' : (0:ℝ)<p := by exact_mod_cast hpp.pos
+  have hr : (p:ℝ)≤(x:ℝ)^(1/3:ℝ) :=
+    (show (p:ℝ) ≤ Taske724d7d203de1af512de02c5_root x by exact_mod_cast (mem_Icc.mp (mem_filter.mp hp).1).2).trans (Nat.floor_le (by positivity))
+  have hb : (B:ℝ)≤ mediumLimit x/p := by
+    change (B:ℝ)≤(x:ℝ)^(1/8:ℝ) at hpow
+    apply hpow.trans
+    apply (le_div_iff₀ hp').mpr
+    calc _ ≤ (x:ℝ)^(1/8:ℝ)*(x:ℝ)^(1/3:ℝ) := mul_le_mul_of_nonneg_left hr (by positivity)
+         _ = (x:ℝ)^((1/8:ℝ)+1/3) := (Real.rpow_add (zero_lt_one.trans_le hx1) _ _).symm
+         _ ≤ _ := Real.rpow_le_rpow_of_exponent_le hx1 (by norm_num)
+  let D := mediumLevel x p
+  have hBD : B≤D := Nat.le_floor hb
+  have h8 : 8≤D := ((le_max_right _ _).trans (le_max_left _ _)).trans hBD
+  have hD : (1:ℝ)<D := by exact_mod_cast (by omega : 1<D)
+  have he : Real.exp (Real.log 2/η) ≤ (D:ℝ) :=
+    (Nat.le_ceil _).trans (by exact_mod_cast (le_max_right _ _).trans hBD)
+  have hlog := (Real.log_le_log (Real.exp_pos _) he)
+  rw [Real.log_exp] at hlog
+  have hsave := (div_le_iff₀ hη).mp hlog
+  have hsmall : (D:ℝ) ≤ mediumLimit x/p := Nat.floor_le (by unfold mediumLimit; positivity)
+  have hupper : mediumLimit x/p ≤ 2*(D:ℝ) := by linarith only [Nat.lt_floor_add_one (mediumLimit x/p),hD]
+  have hL := Real.log_le_log (zero_lt_one.trans (hD.trans_le hsmall)) hupper
+  rw [Real.log_mul (by norm_num) (zero_lt_one.trans hD).ne'] at hL
+  refine ⟨((le_max_left _ _).trans (le_max_left _ _)).trans hBD,?_,Real.log_pos hD,
+    Real.log_pos (hD.trans_le hsmall),?_⟩
+  · apply Nat.lt_ceil.mpr
+    simpa using Real.one_lt_rpow hD (by norm_num : 0<(1/3:ℝ))
+  · linarith only [hL,hsave]
+
+private theorem mediumCut_large (Y : ℕ) {x p : ℕ} (h : Y^3≤ mediumLevel x p) : Y≤ mediumCut x p := by
+  have hR : (Y:ℝ)^3≤ (mediumLevel x p:ℝ) := by exact_mod_cast h
+  have hh := Real.rpow_le_rpow (by positivity) hR (by norm_num : 0≤(1/3:ℝ))
+  rw [←Real.rpow_natCast,←Real.rpow_mul (by positivity),show ((3:ℕ):ℝ)*(1/3)=1 by norm_num,Real.rpow_one] at hh
+  exact_mod_cast hh.trans (Nat.le_ceil _)
+
+-- All medium primes are summed with a fixed upper-sieve parameter three.
+-- The residual term is O(x/log^4 x) after aggregation over divisors.
+theorem chen_forward_medium_sum_weighted (η : ℝ) (hη : 0<η) (hη1 : η<1) :
+    ∃ C : ℝ, 0<C ∧ ∀ᶠ x : ℕ in Filter.atTop,
+      (1-η)*(∑ p ∈ mediumPrimes x, ((forwardMedium x p).card:ℝ))*Real.log ((x/2:ℕ):ℝ) ≤
+        (1+η)^4 * (2*Real.exp Real.eulerMascheroniConstant) *
+        (Taske724d7d203de1af512de02c5_V (Taske724d7d203de1af512de02c5_z x)*
+         Real.log (Taske724d7d203de1af512de02c5_z x)) *
+        (((a2u x:ℕ):ℝ)-((a2l x:ℕ):ℝ)) * (1/Real.log (mediumLimit x)) *
+        Real.log ((8/3:ℝ)*(3-8/1000)/(4/3-8/1000)) + C*x*(Real.log x)^(-(4:ℝ)) := by
+  classical
+  let E := 2*Real.exp Real.eulerMascheroniConstant
+  have hE : 0<E := by dsimp [E]; positivity
+  obtain ⟨κ,hκ,hκv⟩ := A2C.V_mul_log_asymptotic
+  obtain ⟨Y,hY⟩ := hκv η hη
+  obtain ⟨D₀,hper⟩ := chen_forward_medium_prime_upper (η*(E/3)) (by positivity)
+  obtain ⟨C,hC,herr⟩ := chen_medium_endpoint_errors
+  have hzinf : Filter.Tendsto Taske724d7d203de1af512de02c5_z Filter.atTop Filter.atTop :=
+    tendsto_nat_ceil_atTop.comp ((tendsto_rpow_atTop (by norm_num : 0<(1/8:ℝ))).comp (tendsto_natCast_atTop_atTop (R:=ℝ)))
+  refine ⟨C,hC,?_⟩
+  filter_upwards [herr,chen_medium_reciprocal_sum η hη,medium_level_grows (max (max D₀ 2) (Y^3)) η hη,
+    Filter.eventually_ge_atTop (1000:ℕ),hzinf.eventually_ge_atTop Y] with x herr hr hl hx hzy
+  let Z := Taske724d7d203de1af512de02c5_z x
+  let m : ℝ := ((a2u x:ℕ):ℝ)-((a2l x:ℕ):ℝ)
+  let B : ℝ := (8/3)*(3-8/1000)/(4/3-8/1000)
+  let K := (1+η)^3*E*κ*m
+  have hm : 0≤ m := sub_nonneg.mpr (by exact_mod_cast (show a2l x≤ a2u x by unfold a2l a2u; omega))
+  have hK : 0≤K := by dsimp [K]; positivity
+  have hz3 : 3≤Z := (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_z_bounds hx).1
+  have hmain (p : ℕ) (hp : p∈mediumPrimes x) :
+      ((forwardMedium x p).card:ℝ)*Real.log ((x/2:ℕ):ℝ) ≤
+        K*(1/(((p:ℝ)-1)*Real.log (mediumLimit x/p))) + mediumError x p := by
+    let D := mediumLevel x p
+    let y := mediumCut x p
+    obtain ⟨hD,hy2,hlogD,hlogT,hT⟩ := hl p hp
+    obtain ⟨hi,hpp⟩ := mem_filter.mp hp
+    have hpz := (mem_Icc.mp hi).1
+    have hyz := mediumCut_le_z (by omega : 1≤x) hpz
+    have hDp := (le_max_left _ _).trans hD
+    have hd2 : 2≤D := (le_max_right _ _).trans hDp
+    have hyY : Y≤y := mediumCut_large Y ((le_max_right _ _).trans hD)
+    have hV := (hY y hyY).2
+    change Taske724d7d203de1af512de02c5_V y * Real.log (y:ℝ) ≤ (1+η)*κ at hV
+    have hVpos := (Taske724d7d203de1af512de02c5_chen_V_bounds_aux_V_pos y).le
+    have hDr : (0:ℝ)<D := by exact_mod_cast (by omega : 0<D)
+    have hylog : Real.log (D:ℝ)≤3*Real.log (y:ℝ) := by
+      have h := Real.log_le_log (Real.rpow_pos_of_pos hDr (1/3:ℝ)) (show (D:ℝ)^(1/3:ℝ) ≤ (y:ℝ) from Nat.le_ceil _)
+      rw [Real.log_rpow hDr] at h
+      linarith only [h]
+    have hη0 : 0≤1+η := by positivity
+    have hcut : Taske724d7d203de1af512de02c5_V y ≤ (3*(1+η)^2*κ)/Real.log (mediumLimit x/p) := by
+      apply (le_div_iff₀ hlogT).mpr
+      calc _ ≤ Taske724d7d203de1af512de02c5_V y*((1+η)*(3*Real.log (y:ℝ))) :=
+             mul_le_mul_of_nonneg_left (hT.trans (mul_le_mul_of_nonneg_left hylog hη0)) hVpos
+           _ = (3*(1+η))*(Taske724d7d203de1af512de02c5_V y*Real.log (y:ℝ)) := by ring
+           _ ≤ (3*(1+η))*((1+η)*κ) := mul_le_mul_of_nonneg_left hV (by positivity)
+           _ = _ := by ring
+    have hh := hper x p D 3 ((le_max_left _ _).trans hDp) hd2 (by omega) hpp (by omega) hpz
+      (by norm_num) le_rfl hy2 hyz
+    apply hh.trans
+    apply add_le_add _ le_rfl
+    have hp1 : (1:ℝ)<p := by exact_mod_cast hpp.one_lt
+    change (E/3+η*(E/3))*Taske724d7d203de1af512de02c5_V y*(m/((p:ℝ)-1)) ≤ _
+    calc _ ≤ (E/3+η*(E/3))*((3*(1+η)^2*κ)/Real.log (mediumLimit x/p))*(m/((p:ℝ)-1)) :=
+           mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hcut (by positivity)) (div_nonneg hm (sub_nonneg.mpr hp1.le))
+         _ = _ := by dsimp only [K]; field_simp [(sub_pos.mpr hp1).ne',hlogT.ne']
+  have hs := sum_le_sum hmain
+  rw [←sum_mul,sum_add_distrib,←mul_sum] at hs
+  have hb := hs.trans (add_le_add (mul_le_mul_of_nonneg_left hr hK) herr)
+  have hv := (hY Z hzy).1
+  change (1-η)*κ ≤ Taske724d7d203de1af512de02c5_V Z*Real.log (Z:ℝ) at hv
+  have h0 : 0 ≤ (1+η)^4*E*m*(1/Real.log (mediumLimit x))*Real.log B := by
+    have hx1 : (1:ℝ)<x := by exact_mod_cast (by omega : 1<x)
+    have hlD : 0<Real.log (mediumLimit x) := Real.log_pos (Real.one_lt_rpow hx1 (by norm_num))
+    have hlB : 0<Real.log B := Real.log_pos (by norm_num [B])
+    positivity
+  have he0 : 0≤C*x*(Real.log x)^(-(4:ℝ)) := by positivity
+  have hc := mul_le_mul_of_nonneg_right hv h0
+  have hscaled := mul_le_mul_of_nonneg_left hb (sub_nonneg.mpr hη1.le)
+  have htail := mul_le_of_le_one_left he0 (by linarith only [hη.le] : 1-η≤1)
+  dsimp only [K,E,B,m,Z] at hscaled hc
+  linarith only [hscaled,hc,htail]
+
 end
 
 end
