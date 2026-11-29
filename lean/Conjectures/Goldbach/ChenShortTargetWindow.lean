@@ -5461,13 +5461,12 @@ private theorem target_dft {J : ℕ} [NeZero J] (u v : ZMod J → ℂ) (k : ZMod
       ring
     _ = _ := by simp only [Finset.sum_mul,Finset.mul_sum]; rw [Finset.sum_comm]
 
-private theorem minor_target_count {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u v : ZMod J → ℂ)
-    (s T : ℝ) (hs : 0< s) (hT : 0<T) (hhat : ∀ k ∈ K, ‖ZMod.dft u k‖*s^2≤T) :
+private theorem minor_target_energy {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u v : ZMod J → ℂ)
+    (s T : ℝ) (hhat : ∀ k ∈ K, ‖ZMod.dft u k‖*s^2≤T) :
     let F := targetConvolution (freqPart K u) v
-    let bad := Finset.univ.filter (fun m => T<‖F m‖*s)
-    (bad.card:ℝ)*s^2 ≤ ∑ n, ‖v n‖^2 := by
+    (∑ n, ‖F n‖^2)*s^4 ≤ T^2*∑ n, ‖v n‖^2 := by
   classical
-  intro F bad
+  intro F
   have he (k : ZMod J) : ‖ZMod.dft F k‖^2*s^4 ≤ T^2*‖ZMod.dft v k‖^2 := by
     change ‖ZMod.dft (targetConvolution (freqPart K u) v) k‖^2*_ ≤ _
     rw [target_dft]
@@ -5482,9 +5481,18 @@ private theorem minor_target_count {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u
       exact mul_nonneg (sq_nonneg _) (sq_nonneg _)
   have hsum := Finset.sum_le_sum (s := Finset.univ) (fun k _ => he k)
   rw [←Finset.sum_mul,←Finset.mul_sum,cycle_parseval,cycle_parseval] at hsum
-  have hE : (∑ n, ‖F n‖^2)*s^4 ≤ T^2*∑ n, ‖v n‖^2 := by
-    apply le_of_mul_le_mul_left (a:=(J:ℝ)) _ (by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne J))
-    linarith only [hsum]
+  apply le_of_mul_le_mul_left (a:=(J:ℝ)) _ (by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne J))
+  linarith only [hsum]
+
+private theorem minor_target_count {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u v : ZMod J → ℂ)
+    (s T : ℝ) (hs : 0< s) (hT : 0<T) (hhat : ∀ k ∈ K, ‖ZMod.dft u k‖*s^2≤T) :
+    let F := targetConvolution (freqPart K u) v
+    let bad := Finset.univ.filter (fun m => T<‖F m‖*s)
+    (bad.card:ℝ)*s^2 ≤ ∑ n, ‖v n‖^2 := by
+  classical
+  intro F bad
+  have hE := minor_target_energy K u v s T hhat
+  change (∑ n, ‖F n‖^2)*s^4 ≤ T^2*∑ n, ‖v n‖^2 at hE
   have hlarge (m : ZMod J) (hm : m∈bad) : T^2 ≤ ‖F m‖^2*s^2 := by
     simpa only [mul_pow] using pow_le_pow_left₀ hT.le (Finset.mem_filter.mp hm).2.le 2
   have hc := Finset.sum_le_sum hlarge
@@ -5782,30 +5790,21 @@ private theorem single_budget_saving (B M q s : ℕ) (hs : 0 < s) (hM : M*s^2 �
   linarith only [mul_le_mul_of_nonneg_right hsum (show 0 ≤ 8*L by linarith only [hL]),hm,
     mul_le_mul_of_nonneg_left hL (Nat.cast_nonneg B)]
 
--- The complete joint-period contribution through B divided by t to the fourth can be removed
--- from the true weight on minor frequencies with at most B divided by t to the fourth exceptional targets.
-theorem chen_joint_period_target_exceptions (ε : ℝ) (hε : 0 < ε) :
-    ∃ C : ℝ, 0 < C ∧ ∀ J A B M N z y t : ℕ, ∀ [NeZero J], ∀ v : ZMod J → ℂ,
+private theorem joint_period_grid_bound (ε : ℝ) (hε : 0 < ε) :
+    ∃ C : ℝ, 0 < C ∧ ∀ J A B M N z y t : ℕ, ∀ [NeZero J],
     2 ≤ A → 0 < t → M ≤ A → M ≤ N → M*(t^2)^2 ≤ B → 64*(t^2)^5 ≤ B → B ≤ J → N < (z+1)^11 →
-    (∑ n, ‖v n‖^2) ≤ B →
     let K := minorGrid J (t^2) (t^2) (2*(4*(t^2)^3))
     let w := boxOnCycle J A B (periodChen A M N z y)
-    let bad := Finset.univ.filter (fun m => C*(B:ℝ)^ε*B*(1+Real.log (2*(B:ℝ))) < ‖targetConvolution (freqPart K w) v m‖*(t:ℝ)^2)
-    (bad.card:ℝ)*((t:ℝ)^2)^2 ≤ B := by
+    ∀ k ∈ K, ‖ZMod.dft w k‖*((t:ℝ)^2)^2 ≤ C*(B:ℝ)^ε*B*(1+Real.log (2*(B:ℝ))) := by
   obtain ⟨C,hC,hfour⟩ := chen_joint_period_fourier ε hε
   refine ⟨25*C,by positivity,?_⟩
-  intro J A B M N z y t inst v hA ht hMA hMN hM hwidth hBJ hcut hv K w bad
+  intro J A B M N z y t inst hA ht hMA hMN hM hwidth hBJ hcut K w
   let s := t^2
   let T := 4*s^3
   let L := 1+Real.log (2*(B:ℝ))
   let V := 25*C*(B:ℝ)^ε*B*L
   have hs : 0 < s := pow_pos ht _
   have hT : 0 < T := by dsimp [T]; positivity
-  have hB : 0 < B := (show 0 < 64*s^5 by positivity).trans_le hwidth
-  have hL : 0 < L := by
-    have h : (1:ℝ) ≤ B := by exact_mod_cast hB
-    dsimp [L]; linarith only [Real.log_nonneg (show 1 ≤ 2*(B:ℝ) by linarith only [h])]
-  have hV : 0 < V := by dsimp [V]; positivity
   have hh (k : ZMod J) (hk : k∈K) : ‖ZMod.dft w k‖*(s:ℝ)^2 ≤ V := by
     obtain ⟨q,u,hq,hq',hu,hθ⟩ := dirichlet_grid_minor J s T hT k hk
     have hqq : q*s^2 ≤ B := (Nat.mul_le_mul_right (s^2) hq').trans
@@ -5820,8 +5819,27 @@ theorem chen_joint_period_target_exceptions (ε : ℝ) (hε : 0 < ε) :
     have hb := single_budget_saving B M q s hs hM hq.le hqq
     dsimp only [V,L]
     linarith only [mul_le_mul_of_nonneg_left hb (show 0 ≤ C*(B:ℝ)^ε by positivity)]
-  simpa only [bad,V,L,s,Nat.cast_pow] using
-    (minor_target_count K w v (s:ℝ) V (by exact_mod_cast hs) hV hh).trans hv
+  simpa only [s,Nat.cast_pow,V,L] using hh
+
+-- The complete joint-period contribution through B divided by t to the fourth can be removed
+-- from the true weight on minor frequencies with at most B divided by t to the fourth exceptional targets.
+theorem chen_joint_period_target_exceptions (ε : ℝ) (hε : 0 < ε) :
+    ∃ C : ℝ, 0 < C ∧ ∀ J A B M N z y t : ℕ, ∀ [NeZero J], ∀ v : ZMod J → ℂ,
+    2 ≤ A → 0 < t → M ≤ A → M ≤ N → M*(t^2)^2 ≤ B → 64*(t^2)^5 ≤ B → B ≤ J → N < (z+1)^11 →
+    (∑ n, ‖v n‖^2) ≤ B →
+    let K := minorGrid J (t^2) (t^2) (2*(4*(t^2)^3))
+    let w := boxOnCycle J A B (periodChen A M N z y)
+    let bad := Finset.univ.filter (fun m => C*(B:ℝ)^ε*B*(1+Real.log (2*(B:ℝ))) < ‖targetConvolution (freqPart K w) v m‖*(t:ℝ)^2)
+    (bad.card:ℝ)*((t:ℝ)^2)^2 ≤ B := by
+  obtain ⟨C,hC,hgrid⟩ := joint_period_grid_bound ε hε
+  refine ⟨C,hC,?_⟩
+  intro J A B M N z y t inst v hA ht hMA hMN hM hwidth hBJ hcut hv K w bad
+  let V := C*(B:ℝ)^ε*B*(1+Real.log (2*(B:ℝ)))
+  have hB : 0<B := (show 0 < 64*(t^2)^5 by positivity).trans_le hwidth
+  have hL : 0 ≤ Real.log (2*(B:ℝ)) := Real.log_nonneg (by exact_mod_cast (show 1 ≤ 2*B by omega))
+  have hV : 0<V := by dsimp [V]; positivity
+  exact (minor_target_count K w v ((t:ℝ)^2) V (by positivity) hV
+    (hgrid J A B M N z y t hA ht hMA hMN hM hwidth hBJ hcut)).trans hv
 
 -- The first possible switched divisor of a rough number has one factor above z and two at least y.
 private theorem switched_size {m z y : ℕ} (hm : 0 < m) (hz : z < m.minFac)
@@ -6071,8 +6089,7 @@ theorem chen_fifth_root_window : ∃ X₀ : ℕ, ∀ X ≥ X₀, ∀ H : ℕ, X 
   have hw : 4 ≤ w := (Nat.le_nthRoot_iff (by decide : 6520≠0)).mpr ((le_max_right Z _).trans huT)
   have hu5 : u^5 ≤ 2*X+2 := Nat.pow_nthRoot_le (.inl (by decide))
   have hN : 2*X+2 < z^5 := Nat.lt_pow_nthRoot_add_one (by decide) _
-  have hw6 := Nat.pow_nthRoot_le (n:=6520) (a:=u) (.inl (by decide : (6520:ℕ)≠0))
-  change w^6520 ≤ u at hw6
+  have hw6 : w^6520 ≤ u := Nat.pow_nthRoot_le (n:=6520) (a:=u) (.inl (by decide : (6520:ℕ)≠0))
   have hpow {k : ℕ} (hk : k ≤ 6520) : w^k ≤ u := (Nat.pow_le_pow_right (by omega : 0 < w) hk).trans hw6
   have hwu : w ≤ u := by simpa only [pow_one] using hpow (by decide : 1 ≤ 6520)
   have hu : 4 ≤ u := hw.trans hwu
@@ -6151,6 +6168,134 @@ theorem chen_fifth_root_window : ∃ X₀ : ℕ, ∀ X ≥ X₀, ∀ H : ℕ, X 
     ((hpow (by decide : 4≤6520)).trans huH) (by nlinarith only [hH,hu2,show 4^2 ≤ u^2 from Nat.pow_le_pow_left hu 2]) h1 h2
   change _ ≤ -(boxMix n A H (fun p => normalizedLambda p*shiftedChenWeight (2*X+2) z (z^2) p-M p) chenIndicator + boxMix n A H M (fun p => normalizedLambda p*shiftedChenWeight (2*X+2) z (z^2) p-M p)) at hb
   simpa only [he] using hb
+
+-- Each companion only uses arguments that can occur in an actual sum in this target window.
+private def reflectedCompanion {J : ℕ} [NeZero J] (X A B : ℕ) (g : ℕ → ℂ) (k : ZMod J) : ℂ :=
+  if X < k.val+A+B ∧ k.val+A < X+B then g k.val else 0
+
+private theorem reflected_energy {J : ℕ} [NeZero J] (X A B : ℕ) (g : ℕ → ℂ)
+    (hg : ∀ q, ‖g q‖ ≤ 1) : (∑ k, ‖reflectedCompanion X A B g (k:ZMod J)‖^2) ≤ 2*(B:ℝ) := by
+  classical
+  let S := Finset.univ.filter (fun k : ZMod J => X < k.val+A+B ∧ k.val+A < X+B)
+  have hc : S.card ≤ (Finset.range (2*B)).card := by
+    apply Finset.card_le_card_of_injOn (fun k : ZMod J => k.val+A+B-X)
+    · intro k hk
+      have := (Finset.mem_filter.mp hk).2
+      exact Finset.mem_range.mpr (show k.val+A+B-X < 2*B by omega)
+    · intro k hk l hl he
+      have h₁ := (Finset.mem_filter.mp hk).2
+      have h₂ := (Finset.mem_filter.mp hl).2
+      exact ZMod.val_injective J (by dsimp at he; omega)
+  have hb := Finset.sum_le_sum (s := Finset.univ) (fun k _ =>
+    show ‖reflectedCompanion X A B g k‖^2 ≤ (if k∈S then (1:ℝ) else 0) by
+      by_cases h : X < k.val+A+B ∧ k.val+A < X+B
+      · simpa only [reflectedCompanion,h,↓reduceIte,S,Finset.mem_filter,Finset.mem_univ,true_and,one_pow] using
+          (pow_le_pow_left₀ (norm_nonneg _) (hg k.val) 2)
+      · simp [reflectedCompanion,S,h])
+  have hc' : (S.card:ℝ) ≤ 2*B := by exact_mod_cast (by simpa using hc : S.card ≤ 2*B)
+  simpa [S] using hb.trans (show (∑ k : ZMod J, if k∈S then (1:ℝ) else 0) ≤ 2*B by simpa using hc')
+
+private theorem reflected_box_exact {J : ℕ} [NeZero J] (X A B n : ℕ) (f g : ℕ → ℂ)
+    (hn : n ∈ Finset.Ico X (X+B)) (hJ : X+2*B ≤ J) :
+    targetConvolution (boxOnCycle J A B f) (reflectedCompanion X A B g) (n:ZMod J) =
+      ∑ i ∈ Finset.range B, if A+i ≤ n then f (A+i)*g (n-(A+i)) else 0 := by
+  classical
+  obtain ⟨hn₁,hn₂⟩ := Finset.mem_Ico.mp hn
+  simp only [targetConvolution,boxOnCycle,Finset.sum_mul,ite_mul,zero_mul,Finset.sum_comm (s:=Finset.univ) (t:=Finset.range B)]
+  apply Finset.sum_congr rfl
+  intro i hi
+  have hiB := Finset.mem_range.mp hi
+  rw [Finset.sum_ite_eq,ite_eq_left (Finset.mem_univ _)]
+  by_cases ha : A+i ≤ n
+  · have hnq : n-(A+i) < J := by omega
+    have he : (n:ZMod J)-((A+i:ℕ):ZMod J) = ((n-(A+i):ℕ):ZMod J) := (Nat.cast_sub ha).symm
+    rw [he]
+    simp only [ha,reflectedCompanion,ZMod.val_natCast_of_lt hnq,show X < n-(A+i)+A+B by omega,show n-(A+i)+A < X+B by omega,and_self,↓reduceIte]
+  · let k := (n:ZMod J)-((A+i:ℕ):ZMod J)
+    have hnot : ¬(X < k.val+A+B ∧ k.val+A < X+B) := by
+      rintro ⟨_,hsmall⟩
+      have hlt : k.val+(A+i) < J := by omega
+      have he : ((k.val+(A+i):ℕ):ZMod J) = (n:ZMod J) := by
+        rw [Nat.cast_add,ZMod.natCast_zmod_val]; dsimp only [k]; abel
+      have hnat := congrArg ZMod.val he
+      rw [ZMod.val_natCast_of_lt hlt,ZMod.val_natCast_of_lt (show n<J by omega)] at hnat
+      omega
+    change f (A+i)*reflectedCompanion X A B g k = _
+    rw [reflectedCompanion,ite_eq_right hnot,mul_zero,ite_eq_right ha]
+
+-- The second moment is summed before discarding targets. Its bound has no loss in the
+-- number of summand blocks after normalizing by their total length.
+theorem chen_joint_period_full_window (ε : ℝ) (hε : 0<ε) :
+    ∃ C : ℝ, 0<C ∧ ∀ J X B M N z y t : ℕ, ∀ [NeZero J], ∀ S : Finset ℕ, ∀ g : ℕ → ℂ,
+    (∀ q, ‖g q‖≤1) → (∀ A ∈ S, 2≤A ∧ M≤A) → 0<t → M≤N → M*(t^2)^2≤B →
+    64*(t^2)^5≤B → X+2*B≤J → N<(z+1)^11 →
+    let K := minorGrid J (t^2) (t^2) (2*(4*(t^2)^3))
+    let P A := boxOnCycle J A B (periodChen A M N z y)
+    let W A := reflectedCompanion (J:=J) X A B g
+    let V := C*(B:ℝ)^ε*B*(1+Real.log (2*(B:ℝ)))
+    let bad := (Finset.Ico X (X+B)).filter (fun n =>
+      S.card*V < ‖(∑ A ∈ S, ∑ i ∈ Finset.range B, if A+i ≤ n then periodChen A M N z y (A+i)*g (n-(A+i)) else 0) -
+        ∑ A ∈ S, targetConvolution (freqPart Kᶜ (P A)) (W A) (n:ZMod J)‖*(t:ℝ)^2)
+    (bad.card:ℝ)*(t:ℝ)^4 ≤ 2*(B:ℝ) := by
+  classical
+  obtain ⟨C,hC,hgrid⟩ := joint_period_grid_bound ε hε
+  refine ⟨C,hC,?_⟩
+  intro J X B M N z y t inst S g hg hS ht hMN hM hw hJ hcut K P W V bad
+  let F A := targetConvolution (freqPart K (P A)) (W A)
+  let s := (t:ℝ)^2
+  have hB : 0<B := (show 0 < 64*(t^2)^5 by positivity).trans_le hw
+  have hL : 0 ≤ Real.log (2*(B:ℝ)) := Real.log_nonneg (by exact_mod_cast (show 1 ≤ 2*B by omega))
+  have hV : 0<V := by dsimp [V]; positivity
+  have hs : 0<s := by dsimp [s]; positivity
+  have hlocal (A : ℕ) (hA : A∈S) : (∑ k, ‖F A k‖^2)*s^4 ≤ V^2*(2*B) := by
+    have h := minor_target_energy K (P A) (W A) s V
+      (hgrid J A B M N z y t (hS A hA).1 ht (hS A hA).2 hMN hM hw (by omega) hcut)
+    exact h.trans (mul_le_mul_of_nonneg_left (reflected_energy (J:=J) X A B g hg) (sq_nonneg V))
+  have heq (n : ℕ) (hn : n ∈ Finset.Ico X (X+B)) :
+      (∑ A ∈ S, ∑ i ∈ Finset.range B, if A+i ≤ n then periodChen A M N z y (A+i)*g (n-(A+i)) else 0) -
+        (∑ A ∈ S, targetConvolution (freqPart Kᶜ (P A)) (W A) (n:ZMod J)) = ∑ A ∈ S, F A (n:ZMod J) := by
+    rw [←Finset.sum_sub_distrib]
+    apply Finset.sum_congr rfl
+    intro A _
+    rw [←reflected_box_exact (J:=J) X A B n _ g hn hJ]
+    change targetConvolution (P A) (W A) _ - _ = _
+    have hsplit := freqPart_add_compl K (P A)
+    have hlin := congrArg (fun f => targetConvolution f (W A) (n:ZMod J)) hsplit
+    simp only [targetConvolution,Pi.add_apply,add_mul,Finset.sum_add_distrib] at hlin
+    change _ - _ = targetConvolution (freqPart K (P A)) (W A) _
+    exact sub_eq_iff_eq_add.mpr hlin.symm
+  have hlarge (n : ℕ) (hn : n∈bad) :
+      (S.card:ℝ)^2*V^2 ≤ ((S.card:ℝ)*∑ A ∈ S, ‖F A (n:ZMod J)‖^2)*s^2 := by
+    obtain ⟨hni,hh⟩ := Finset.mem_filter.mp hn
+    rw [heq n hni] at hh
+    have hsum := (pow_le_pow_left₀ (norm_nonneg _) (norm_sum_le S (fun A => F A (n:ZMod J))) 2).trans
+      (sq_sum_le_card_mul_sum_sq (s:=S) (f:=fun A => ‖F A (n:ZMod J)‖))
+    have hsq : (S.card:ℝ)^2*V^2 ≤ ‖∑ A ∈ S, F A (n:ZMod J)‖^2*s^2 := by
+      have hh' : (S.card:ℝ)*V ≤ ‖∑ A ∈ S, F A (n:ZMod J)‖*s := hh.le
+      simpa only [mul_pow] using pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg _) hV.le) hh' 2
+    exact hsq.trans (mul_le_mul_of_nonneg_right hsum (sq_nonneg s))
+  have hpair (A : ℕ) (hA : A∈S) : (∑ n ∈ bad, ‖F A (n:ZMod J)‖^2)*s^4 ≤ V^2*(2*B) := by
+    have hinj : Set.InjOn (fun n : ℕ => (n:ZMod J)) (bad : Set ℕ) := by
+      intro a ha b hb he
+      have h₁ := (Finset.mem_Ico.mp (Finset.mem_filter.mp ha).1).2
+      have h₂ := (Finset.mem_Ico.mp (Finset.mem_filter.mp hb).1).2
+      simpa only [ZMod.val_natCast_of_lt (show a<J by omega),ZMod.val_natCast_of_lt (show b<J by omega)] using congrArg ZMod.val he
+    rw [←Finset.sum_image (f:=fun k => ‖F A k‖^2) hinj]
+    exact (mul_le_mul_of_nonneg_right (Finset.sum_le_univ_sum_of_nonneg (fun k : ZMod J => sq_nonneg ‖F A k‖)) (by positivity)).trans (hlocal A hA)
+  by_cases hc : S.card=0
+  · have hS₀ := Finset.card_eq_zero.mp hc
+    simp [bad,hS₀]
+  have hc₀ : 0 < (S.card:ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hc
+  have h₁ := Finset.sum_le_sum hlarge
+  simp only [Finset.sum_const,nsmul_eq_mul,←Finset.sum_mul,←Finset.mul_sum] at h₁
+  rw [Finset.sum_comm (s:=bad) (t:=S)] at h₁
+  have h₂ := Finset.sum_le_sum hpair
+  simp only [Finset.sum_const,nsmul_eq_mul,←Finset.sum_mul] at h₂
+  have h := mul_le_mul_of_nonneg_right h₁ (sq_nonneg s)
+  rw [show (t:ℝ)^4=s^2 by dsimp [s]; ring]
+  apply le_of_mul_le_mul_left (a:=(S.card:ℝ)^2*V^2) _ (by positivity)
+  change _*((bad.card:ℝ)*s^2) ≤ _
+  linarith only [h,mul_le_mul_of_nonneg_left h₂ hc₀.le]
 
 end
 
