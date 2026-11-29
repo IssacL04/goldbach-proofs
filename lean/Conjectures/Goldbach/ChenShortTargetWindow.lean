@@ -1,4 +1,5 @@
 import Mathlib
+import Conjectures.Goldbach.DeepPrimeMovingDiagonal
 import Conjectures.Goldbach.FareyCubeSqrtDensityRatio
 import Conjectures.QuadraticPrimes.LeventFiniteDftParseval
 import Conjectures.Goldbach.FareyInitialSieveLower
@@ -4615,5 +4616,264 @@ theorem chen_principal_coefficient (D R N z y : ℕ) (hR : R ≤ z) :
   rw [principal_cell d r (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1,
     chen_shift_small N z y r (Finset.mem_Icc.mp hr).1 ((Finset.mem_Icc.mp hr).2.trans hR)]
   norm_cast
+
+private noncomputable def arithPhase (x : ℝ) : ℂ := Complex.exp ((2*Real.pi*x:ℝ)*Complex.I)
+
+private theorem arithPhase_add (x y : ℝ) : arithPhase (x+y)=arithPhase x*arithPhase y := by
+  unfold arithPhase
+  rw [←Complex.exp_add]
+  congr 1
+  push_cast
+  ring
+
+private theorem arithPhase_norm (x : ℝ) : ‖arithPhase x‖=1 := by
+  simp [arithPhase,Complex.norm_exp]
+
+private theorem phase_filter (r m : ℕ) [NeZero r] :
+    (∑ h : ZMod r, arithPhase ((h.val:ℝ)/r*m)) = if r ∣ m then (r:ℂ) else 0 := by
+  have he (h : ZMod r) : arithPhase ((h.val:ℝ)/r*m) = ZMod.stdAddChar ((m:ZMod r)*h) := by
+    have eq : ((m*h.val:ℕ):ZMod r)=(m:ZMod r)*h := by simp
+    have hcast := ZMod.stdAddChar_coe (N := r) ((m*h.val:ℕ):ℤ)
+    simp only [Int.cast_natCast] at hcast
+    rw [←eq,hcast]
+    unfold arithPhase
+    congr 1
+    push_cast
+    ring
+  simp_rw [he]
+  by_cases hd : r ∣ m
+  · have hm := (ZMod.natCast_eq_zero_iff m r).mpr hd
+    simp [hm,hd,ZMod.card]
+  · have hm : (m:ZMod r)≠0 := fun h => hd ((ZMod.natCast_eq_zero_iff m r).mp h)
+    simp only [hd,↓reduceIte]
+    exact AddChar.sum_eq_zero_of_ne_one (ZMod.isPrimitive_stdAddChar r hm)
+
+private noncomputable def lambdaFourierSum (N : ℕ) (θ : ℝ) : ℂ :=
+  ∑ n ∈ Finset.Ioc 0 N, (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n)
+
+-- A divisor of n+2 introduces r translates of the prime sum, with total coefficient norm one.
+private theorem lambda_congruence_bound (N r : ℕ) (hr : 0<r) (θ M : ℝ)
+    (hb : ∀ h : ZMod r, ‖lambdaFourierSum N (θ+(h.val:ℝ)/r)‖ ≤ M) :
+    ‖∑ n ∈ Finset.Ioc 0 N, if r ∣ n+2 then
+      (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n) else 0‖ ≤ M := by
+  let : NeZero r := ⟨hr.ne'⟩
+  let S := ∑ n ∈ Finset.Ioc 0 N, if r ∣ n+2 then (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n) else 0
+  have he : (r:ℂ)*S = ∑ h : ZMod r, arithPhase ((h.val:ℝ)/r*2)*lambdaFourierSum N (θ+(h.val:ℝ)/r) := by
+    dsimp only [S,lambdaFourierSum]
+    simp only [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro n _
+    have hterm (h : ZMod r) : arithPhase ((h.val:ℝ)/r*2)*((ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase ((θ+(h.val:ℝ)/r)*n)) =
+        ((ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n))*arithPhase ((h.val:ℝ)/r*(n+2)) := by
+      rw [add_mul,arithPhase_add, mul_add ((h.val:ℝ)/r),arithPhase_add]
+      ring
+    simp_rw [hterm]
+    rw [←Finset.mul_sum]
+    have hf := phase_filter r (n+2)
+    push_cast at hf
+    rw [hf]
+    split <;> ring
+  have ht := norm_sum_le (Finset.univ : Finset (ZMod r)) (fun h => arithPhase ((h.val:ℝ)/r*2)*lambdaFourierSum N (θ+(h.val:ℝ)/r))
+  rw [←he,norm_mul,Complex.norm_natCast] at ht
+  simp only [norm_mul,arithPhase_norm,one_mul] at ht
+  have hv := Finset.sum_le_sum (s := (Finset.univ:Finset (ZMod r))) (fun h _ => hb h)
+  simp only [Finset.sum_const,Finset.card_univ,ZMod.card,nsmul_eq_mul] at hv
+  exact le_of_mul_le_mul_left (ht.trans hv) (by exact_mod_cast hr : (0:ℝ)<r)
+
+private theorem rat_shift_den (x : ℚ) (h r : ℕ) (hr : 0<r) :
+    let y := x+(h:ℚ)/r
+    y.den ≤ x.den*r ∧ x.den ≤ y.den*r := by
+  let b := (h:ℚ)/r
+  have hdvd : b.den ∣ r := by
+    have hd := Rat.den_dvd (h:ℤ) (r:ℤ)
+    rwa [Rat.divInt_eq_div,Int.cast_natCast,Int.cast_natCast,Int.natCast_dvd_natCast] at hd
+  have hb : b.den ≤ r := Nat.le_of_dvd hr hdvd
+  refine ⟨(Nat.le_of_dvd (Nat.mul_pos x.den_pos b.den_pos) (Rat.add_den_dvd x b)).trans (Nat.mul_le_mul_left _ hb),?_⟩
+  have hs := Rat.sub_den_dvd (x+b) b
+  rw [add_sub_cancel_right] at hs
+  exact (Nat.le_of_dvd (Nat.mul_pos (x+b).den_pos b.den_pos) hs).trans (Nat.mul_le_mul_left _ hb)
+
+private noncomputable def fullLambdaBudget (N P U : ℕ) : ℝ :=
+  16200*(Real.log N)^4*((N:ℝ)/Real.sqrt P+(N:ℝ)^(4/5:ℝ)+Real.sqrt ((N:ℝ)*U))
+
+private theorem fullLambdaBudget_nonneg (N P U : ℕ) : 0 ≤ fullLambdaBudget N P U := by
+  unfold fullLambdaBudget
+  positivity
+
+-- Perturbing a rational by h/r preserves a whole range of Vaughan denominators.
+private theorem shifted_vaughan_bound (N R P U r h : ℕ) (x : ℚ) (θ : ℝ)
+    (hr : 0<r) (hrR : r≤R) (hP : 0<P) (hlo : P*R ≤ x.den) (hhi : x.den*R≤U)
+    (hU : U ≤ N) (hθ : |θ-(x:ℝ)| ≤ 1/(U:ℝ)^2)
+    (hpow : 2 ≤ (N:ℝ)^(2/5:ℝ)) (hlog : 1≤Real.log N) :
+    ‖lambdaFourierSum N (θ+(h:ℝ)/r)‖ ≤ fullLambdaBudget N P U := by
+  let b := x+(h:ℚ)/r
+  obtain ⟨hl,hu⟩ := rat_shift_den x h r hr
+  change b.den ≤ x.den*r at hl
+  change x.den ≤ b.den*r at hu
+  have hsmall : P ≤ b.den := by
+    exact Nat.le_of_mul_le_mul_right ((Nat.mul_le_mul_left P hrR).trans (hlo.trans hu)) hr
+  have hbig : b.den ≤ U := hl.trans ((Nat.mul_le_mul_left _ hrR).trans hhi)
+  have hden : (0:ℝ)<b.den := by exact_mod_cast b.den_pos
+  have happrox : |θ+(h:ℝ)/r-(b.num:ℝ)/b.den| ≤ 1/(b.den:ℝ)^2 := by
+    rw [←Rat.cast_def (K := ℝ) b]
+    have he : (b:ℝ)=(x:ℝ)+(h:ℝ)/r := by simp [b]
+    rw [he,add_sub_add_right_eq_sub]
+    exact hθ.trans (one_div_le_one_div_of_le (by positivity) (pow_le_pow_left₀ hden.le (by exact_mod_cast hbig) 2))
+  have hv := OAI.Problem337.Vaughan.vonMangoldt_sum_log_bound (θ+(h:ℝ)/r) b.num b.den
+    b.den_pos b.isCoprime_num_den happrox N (hbig.trans hU) hpow hlog
+  change ‖lambdaFourierSum N (θ+(h:ℝ)/r)‖ ≤ _ at hv
+  apply hv.trans
+  unfold fullLambdaBudget OAI.Problem337.Vaughan.approximationEnvelope
+  apply mul_le_mul_of_nonneg_left _ (by positivity)
+  apply add_le_add
+  · apply add_le_add_left
+    exact div_le_div_of_nonneg_left (Nat.cast_nonneg _) (Real.sqrt_pos.mpr (by exact_mod_cast hP))
+      (Real.sqrt_le_sqrt (by exact_mod_cast hsmall))
+  · apply Real.sqrt_le_sqrt
+    exact mul_le_mul_of_nonneg_left (by exact_mod_cast hbig) (Nat.cast_nonneg N)
+
+-- Only the translated divisor coefficient is truncated. The prime sum is complete.
+private theorem vaughan_shifted_divisors (N R P U : ℕ) (x : ℚ) (θ : ℝ) (a : ℕ → ℂ)
+    (hP : 0<P) (hlo : P*R≤x.den) (hhi : x.den*R≤U) (hU : U≤N)
+    (hθ : |θ-(x:ℝ)|≤1/(U:ℝ)^2) (hpow : 2≤(N:ℝ)^(2/5:ℝ)) (hlog : 1≤Real.log N) :
+    ‖∑ n ∈ Finset.Ioc 0 N, (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n)*
+      divisorPrefix R a (n+2)‖ ≤ (∑ r ∈ Finset.Icc 1 R, ‖a r‖)*fullLambdaBudget N P U := by
+  let g (n : ℕ) := (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n)
+  have he : (∑ n ∈ Finset.Ioc 0 N, g n*divisorPrefix R a (n+2)) =
+      ∑ r ∈ Finset.Icc 1 R, a r*∑ n ∈ Finset.Ioc 0 N, if r ∣ n+2 then g n else 0 := by
+    simp only [divisorPrefix,Finset.mul_sum]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro r _
+    apply Finset.sum_congr rfl
+    intro n _
+    split <;> ring
+  change ‖∑ n ∈ Finset.Ioc 0 N, g n*divisorPrefix R a (n+2)‖ ≤ _
+  rw [he,Finset.sum_mul]
+  refine (norm_sum_le _ _).trans (Finset.sum_le_sum ?_)
+  intro r hr
+  rw [norm_mul]
+  apply mul_le_mul_of_nonneg_left _ (norm_nonneg _)
+  obtain ⟨hr₀,hrR⟩ := Finset.mem_Icc.mp hr
+  apply lambda_congruence_bound N r hr₀
+  intro h
+  exact shifted_vaughan_bound N R P U r h.val x θ hr₀ hrR hP hlo hhi hU hθ hpow hlog
+
+private theorem harmonic_real_nonneg (R : ℕ) : (0:ℝ) ≤ harmonic R := by
+  exact_mod_cast (show (0:ℚ) ≤ harmonic R by
+    rw [harmonic_eq_sum_Icc]
+    exact Finset.sum_nonneg (fun _ _ => by positivity))
+
+private theorem fullLambdaBudget_scale (N U t : ℕ) (ht : 0<t) (ht5 : t^5≤N) (hU : U*t^2≤N) :
+    fullLambdaBudget N (t^2) U * (t:ℝ) ≤ 48600*(Real.log N)^4*N := by
+  have ht₀ : (0:ℝ)<t := by exact_mod_cast ht
+  have hN : (0:ℝ)≤N := Nat.cast_nonneg _
+  have ht5' : (t:ℝ)^5 ≤ N := by exact_mod_cast ht5
+  have hroot := Real.rpow_le_rpow (pow_nonneg ht₀.le 5) ht5' (by norm_num : (0:ℝ)≤1/5)
+  rw [←Real.rpow_natCast,←Real.rpow_mul ht₀.le] at hroot
+  norm_num at hroot
+  have hmiddle : (N:ℝ)^(4/5:ℝ)*t ≤ N := by
+    calc
+      _ ≤ (N:ℝ)^(4/5:ℝ)*(N:ℝ)^(1/5:ℝ) := mul_le_mul_of_nonneg_left hroot (by positivity)
+      _ = N := by
+        have hp : (0:ℝ)<N := lt_of_lt_of_le (by positivity : (0:ℝ)<(t:ℝ)^5) ht5'
+        rw [←Real.rpow_add hp]; norm_num
+  have hu' : (U:ℝ)*(t:ℝ)^2 ≤ N := by exact_mod_cast hU
+  have hsqrt : Real.sqrt ((N:ℝ)*U)*(t:ℝ) ≤ N := by
+    rw [←Real.sqrt_sq ht₀.le,←Real.sqrt_mul (mul_nonneg hN (Nat.cast_nonneg U))]
+    apply (Real.sqrt_le_left hN).mpr
+    calc
+      _ = (N:ℝ)*(U*(t:ℝ)^2) := by ring
+      _ ≤ (N:ℝ)*N := mul_le_mul_of_nonneg_left hu' hN
+      _ = _ := by ring
+  have hfirst : (N:ℝ)/Real.sqrt (((t^2:ℕ):ℝ))*(t:ℝ) = N := by
+    rw [Nat.cast_pow,Real.sqrt_sq ht₀.le,div_mul_cancel₀ _ ht₀.ne']
+  have hs : ((N:ℝ)/Real.sqrt (((t^2:ℕ):ℝ)) + (N:ℝ)^(4/5:ℝ) + Real.sqrt ((N:ℝ)*U))*t ≤ 3*N := by
+    rw [add_mul,add_mul,hfirst]
+    linarith only [hmiddle,hsqrt]
+  unfold fullLambdaBudget
+  linarith only [mul_le_mul_of_nonneg_left hs (show 0≤16200*(Real.log N)^4 by positivity)]
+
+theorem chen_full_prime_low_shift (L N z y R U t : ℕ) (x : ℚ) (θ : ℝ)
+    (ht : 0<t) (ht5 : t^5≤L) (hU : U*t^2≤L) (hlo : t^2*R≤x.den) (hhi : x.den*R≤U)
+    (hθ : |θ-(x:ℝ)|≤1/(U:ℝ)^2) (hpow : 2≤(L:ℝ)^(2/5:ℝ)) (hlog : 1≤Real.log L)
+    (hcut : N < (z+1)^11) :
+    ‖∑ n ∈ Finset.Ioc 0 L, (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n)*
+      divisorPrefix R (fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)) (n+2)‖*(t:ℝ) ≤
+      243000*(R:ℝ)*(harmonic R:ℝ)*(Real.log L)^4*L := by
+  let g := chenDivisorInput N z y
+  have hg (m : ℕ) : |g m| ≤ 5 := by
+    dsimp [g,chenDivisorInput]; split
+    · norm_num
+    · split
+      · exact shiftedChenWeight_abs_le hcut _
+      · norm_num
+  have hS := Finset.sum_le_sum (s := Finset.Icc 1 R) (fun r _ => norm_shiftDiv g 5 hg r)
+  rw [←Finset.sum_mul] at hS
+  have hsum := hS.trans (mul_le_mul_of_nonneg_right (divisor_count_sum R) (by norm_num))
+  have ht2 : 0<t^2 := pow_pos ht _
+  have hU' : U ≤ L := (Nat.le_mul_of_pos_right U ht2).trans hU
+  have hf := vaughan_shifted_divisors L R (t^2) U x θ (fun r => (shiftDiv g r:ℂ)) ht2 hlo hhi hU' hθ hpow hlog
+  simp only [Complex.norm_real,Real.norm_eq_abs] at hf
+  have h := mul_le_mul_of_nonneg_right (hf.trans (mul_le_mul_of_nonneg_right hsum (fullLambdaBudget_nonneg ..))) (Nat.cast_nonneg t (α:=ℝ))
+  have hscale := fullLambdaBudget_scale L U t ht ht5 hU
+  have hR : 0≤(R:ℝ)*(harmonic R:ℝ)*5 := mul_nonneg (mul_nonneg (Nat.cast_nonneg _) (harmonic_real_nonneg R)) (by norm_num)
+  linarith only [h,mul_le_mul_of_nonneg_left hscale hR]
+
+-- Passing to a translated interval uses bounds at its two endpoints.
+private theorem sum_after (A k : ℕ) (f : ℕ → ℂ) :
+    (∑ i ∈ Finset.range k, f (A+i+1)) =
+      (∑ n ∈ Finset.Ioc 0 (A+k), f n) - ∑ n ∈ Finset.Ioc 0 A, f n := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Finset.sum_range_succ,ih]
+    change _ = (∑ n ∈ Finset.Ioc 0 ((A+k)+1), f n) - _
+    rw [Finset.sum_Ioc_succ_top (Nat.zero_le (A+k)) f]
+    ring
+
+theorem chen_full_prime_low_shift_box (A B N z y R U t : ℕ) (x : ℚ) (θ : ℝ)
+    (ht : 0<t) (ht5 : t^5≤A) (hU : U*t^2≤A) (hlo : t^2*R≤x.den) (hhi : x.den*R≤U)
+    (hθ : |θ-(x:ℝ)|≤1/(U:ℝ)^2) (hpow : 2≤(A:ℝ)^(2/5:ℝ)) (hlog : 1≤Real.log A)
+    (hcut : N < (z+1)^11) :
+    ‖∑ i ∈ Finset.range B, arithPhase (θ*((A+i+1:ℕ):ℝ))*(normalizedLambda (A+i+1):ℂ)*
+      divisorPrefix R (fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)) (A+i+1+2)‖*(t:ℝ) ≤
+      (Real.log ((A+1:ℕ):ℝ))⁻¹*(486000*(R:ℝ)*(harmonic R:ℝ)*(Real.log ((A+B:ℕ):ℝ))^4*((A+B:ℕ):ℝ)) := by
+  let a := fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)
+  let F (n : ℕ) := (ArithmeticFunction.vonMangoldt n:ℂ)*arithPhase (θ*n)*divisorPrefix R a (n+2)
+  let v (i : ℕ) := (Real.log ((A+i+1:ℕ):ℝ))⁻¹
+  let M := 243000*(R:ℝ)*(harmonic R:ℝ)*(Real.log ((A+B:ℕ):ℝ))^4*((A+B:ℕ):ℝ)
+  have hA : 0<A := (pow_pos ht 5).trans_le ht5
+  have hb (L : ℕ) (h₁ : A≤L) (h₂ : L≤A+B) : ‖∑ n ∈ Finset.Ioc 0 L, F n‖*(t:ℝ) ≤ M := by
+    have h₁' : (A:ℝ) ≤ L := by exact_mod_cast h₁
+    have h₂' : (L:ℝ) ≤ ((A+B:ℕ):ℝ) := by exact_mod_cast h₂
+    have hLA : 0 < (L:ℝ) := by exact_mod_cast hA.trans_le h₁
+    have hmono := Real.log_le_log (by exact_mod_cast hA) h₁'
+    have hbound := chen_full_prime_low_shift L N z y R U t x θ ht (ht5.trans h₁) (hU.trans h₁) hlo hhi hθ
+      (hpow.trans (Real.rpow_le_rpow (Nat.cast_nonneg _) h₁' (by norm_num))) (hlog.trans hmono) hcut
+    apply hbound.trans
+    dsimp only [M]
+    have hh := harmonic_real_nonneg R
+    have hℓ := pow_le_pow_left₀ (by linarith only [hmono,hlog] : 0≤Real.log (L:ℝ)) (Real.log_le_log hLA h₂') 4
+    exact mul_le_mul (mul_le_mul_of_nonneg_left hℓ (by positivity)) h₂' (Nat.cast_nonneg _) (by positivity)
+  have ht₀ : (0:ℝ)<t := by exact_mod_cast ht
+  have hpre (k : ℕ) (hk : k≤B) : ‖∑ i ∈ Finset.range k, F (A+i+1)‖ ≤ (2*M)/(t:ℝ) := by
+    rw [sum_after,le_div_iff₀ ht₀]
+    have hu := mul_le_mul_of_nonneg_right (norm_sub_le (∑ n ∈ Finset.Ioc 0 (A+k),F n) (∑ n ∈ Finset.Ioc 0 A,F n)) ht₀.le
+    linarith only [hu,hb (A+k) (by omega) (by omega),hb A le_rfl (by omega)]
+  have hl (i : ℕ) : 0 < Real.log ((A+i+1:ℕ):ℝ) := Real.log_pos (by exact_mod_cast (show 1<A+i+1 by omega))
+  have ha := abel_prefix (fun i => F (A+i+1)) v _ B hpre (fun i => inv_nonneg.mpr (hl i).le)
+    (fun i => inv_anti₀ (hl i) (Real.log_le_log (by positivity) (by exact_mod_cast (show A+i+1≤A+(i+1)+1 by omega))))
+  have he (i : ℕ) : arithPhase (θ*((A+i+1:ℕ):ℝ))*(normalizedLambda (A+i+1):ℂ)*divisorPrefix R a (A+i+1+2) =
+      (v i:ℂ)*F (A+i+1) := by
+    dsimp only [normalizedLambda,v,F]
+    push_cast
+    ring
+  change ‖∑ i ∈ Finset.range B, arithPhase (θ*((A+i+1:ℕ):ℝ))*(normalizedLambda (A+i+1):ℂ)*divisorPrefix R a (A+i+1+2)‖*_ ≤ _
+  simp_rw [he]
+  have hm := mul_le_mul_of_nonneg_right ha ht₀.le
+  rw [mul_assoc,div_mul_cancel₀ _ ht₀.ne'] at hm
+  simpa only [v,Nat.add_zero] using hm.trans_eq (by dsimp only [v,M]; ring)
 
 end Conjectures.Goldbach.ChenWindow
