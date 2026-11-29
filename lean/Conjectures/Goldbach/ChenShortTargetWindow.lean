@@ -1,4 +1,5 @@
 import Mathlib
+import Conjectures.Goldbach.RoughFifthMass
 import Conjectures.Goldbach.FareyHyperbolaRectangles
 import Conjectures.Goldbach.DeepPrimeMovingDiagonal
 import Conjectures.Goldbach.FareyCubeSqrtDensityRatio
@@ -7185,6 +7186,335 @@ theorem chen_square_polynomial_full {X H n : ℕ} (hn : n∈exceptions X H) (N R
     pairWeight (selbergSquarePolynomial N R) n ≤ (2*n.sqrt*Nat.log 2 n + 2*(N/R) : ℕ) := by
   rw [Nat.cast_add]
   exact (chen_square_polynomial_error n N R hR).2.trans (add_le_add_left (chen_selberg_full hn N) _)
+
+-- The linear sieve and Bombieri–Vinogradov input are from the verified
+-- community module Conjectures.Goldbach.RoughFifthMass.
+-- A fixed class modulo six and a forward divisor condition select one reduced
+-- residue modulo 6d, including the case d=1.
+private theorem forward_residue {d : ℕ} (hd : 0 < d) (hc : Nat.Coprime 6 d) :
+    ∃ r < 6*d, r.Coprime (6*d) ∧ ∀ p : ℕ,
+      (Nat.mod p 6=5 ∧ d ∣ p+2) ↔ Nat.mod p (6*d)=r := by
+  let u := d-2
+  let crt := Nat.chineseRemainder hc 5 u
+  let r : ℕ := crt.val
+  have h₆ : Nat.ModEq 6 r 5 := crt.property.1
+  have hd' : Nat.ModEq d r u := crt.property.2
+  have hr : r < 6*d := Nat.chineseRemainder_lt_mul hc _ _ (by decide) hd.ne'
+  have huc : u.Coprime d := by
+    by_cases hh : d=1
+    · simp [hh]
+    · exact (Nat.coprime_self_sub_left (show 2 ≤ d by omega)).mpr (hc.coprime_dvd_left (by decide : 2 ∣ 6))
+  have hu : Nat.ModEq d (u+2) 0 := by
+    apply Nat.modEq_zero_iff_dvd.mpr
+    by_cases hh : d=1
+    · simp [hh]
+    · have heq : u+2=d := Nat.sub_add_cancel (by omega)
+      rw [heq]
+  refine ⟨r,hr,Nat.Coprime.mul_right (show r.Coprime 6 from h₆.gcd_eq.trans (by decide))
+    (show r.Coprime d from hd'.gcd_eq.trans huc),?_⟩
+  intro p
+  have hmod : Nat.mod p (6*d)=r ↔ Nat.ModEq (6*d) p r := by
+    change HMod.hMod p (6*d)=r ↔ HMod.hMod p (6*d)=HMod.hMod r (6*d)
+    rw [Nat.mod_eq_of_lt hr]
+  rw [hmod,←Nat.modEq_and_modEq_iff_modEq_mul hc]
+  constructor
+  · rintro ⟨h₁,h₂⟩
+    have h₁' : Nat.ModEq 6 p 5 := h₁
+    have h₂' := (Nat.modEq_zero_iff_dvd.mpr h₂).trans hu.symm
+    exact ⟨h₁'.trans h₆.symm,(h₂'.add_right_cancel' 2).trans hd'.symm⟩
+  · rintro ⟨h₁,h₂⟩
+    exact ⟨h₁.trans h₆,Nat.modEq_zero_iff_dvd.mp (((h₂.trans hd').add_right 2).trans hu)⟩
+
+private theorem forward_bv_endpoint (x D : ℕ) :
+    let S := (Finset.Icc 1 D).filter fun d => Nat.Coprime 6 d
+    (∑ d ∈ S, |(∑ p ∈ (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2),
+      ArithmeticFunction.vonMangoldt p)-(x:ℝ)/(6*d).totient|) ≤
+        ∑ q ∈ Finset.Icc 1 (6*D), (OAI.LargePrimeGaps.endpointError x q:ℝ) := by
+  classical
+  intro S
+  let f (q : ℕ) := (OAI.LargePrimeGaps.endpointError x q:ℝ)
+  have hpt (d : ℕ) (h : d∈S) : |(∑ p ∈ (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2),
+      ArithmeticFunction.vonMangoldt p)-(x:ℝ)/(6*d).totient| ≤ f (6*d) := by
+    obtain ⟨hi,hc⟩ := Finset.mem_filter.mp h
+    obtain ⟨r,hr,hrc,hp⟩ := forward_residue (Finset.mem_Icc.mp hi).1 hc
+    have he : (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2) =
+        (Finset.Ioc 0 x).filter (fun p => Nat.mod p (6*d)=r) := Finset.filter_congr fun p _ => hp p
+    rw [he]
+    exact OAI.LargePrimeGaps.endpointClassError_le x hr hrc
+  refine (Finset.sum_le_sum hpt).trans ?_
+  have hi : Set.InjOn (fun d : ℕ => 6*d) (S : Set ℕ) := fun _ _ _ _ h => by dsimp at h; omega
+  rw [←Finset.sum_image (f:=f) hi]
+  apply Finset.sum_le_sum_of_subset_of_nonneg
+  · apply Finset.image_subset_iff.mpr
+    intro d hd
+    obtain ⟨hl,hu⟩ := Finset.mem_Icc.mp (Finset.mem_filter.mp hd).1
+    exact Finset.mem_Icc.mpr ⟨by omega,by omega⟩
+  · intro q _ _; exact (OAI.LargePrimeGaps.endpointError x q).coe_nonneg
+
+-- Below the square-root level the forward shifted prime sums can be replaced
+-- simultaneously by their actual arithmetic progression means.
+theorem chen_forward_divisor_distribution (σ A : ℝ) (hσ : σ < 1/2) (hA : 0 < A) :
+    ∃ C : ℝ, 0 < C ∧ ∀ᶠ x : ℕ in Filter.atTop, ∀ D : ℕ, (6*D:ℕ) ≤ ⌊(x:ℝ)^σ⌋₊ →
+      (∑ d ∈ (Finset.Icc 1 D).filter (fun d => Nat.Coprime 6 d),
+        |(∑ p ∈ (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2), ArithmeticFunction.vonMangoldt p) -
+          (x:ℝ)/(6*d).totient|) ≤ C*x*(Real.log x)^(-A) := by
+  obtain ⟨C,hC,hbv⟩ := OAI.LargePrimeGaps.roughFifthBVSubHalf σ A hσ hA
+  refine ⟨C,hC,?_⟩
+  filter_upwards [(tendsto_natCast_atTop_atTop (R:=ℝ)).eventually hbv] with x hx
+  intro D hD
+  exact (forward_bv_endpoint x D).trans ((Finset.sum_le_sum_of_subset_of_nonneg
+    (Finset.Icc_subset_Icc_right hD) (fun q _ _ => (OAI.LargePrimeGaps.endpointError x q).coe_nonneg)).trans hx)
+
+open GoldbachRoughFifth RoughFifthGeometry
+open MathlibNt.SieveTheory.LinearSieve MathlibNt.SieveTheory.SwitchingPrinciple
+
+private def fifthClass (x : ℕ) : Finset ℕ :=
+  (Finset.Ioc 0 x).filter fun p => Nat.mod p 6=5
+
+private noncomputable def forwardSieve (x : ℕ) (he : Even x) : BoundingSieve :=
+  { centralSieve x he with
+    support := (fifthClass x).image (fun p => p+2)
+    weights := fun m => ArithmeticFunction.vonMangoldt (m-2)
+    weights_nonneg := fun _ => ArithmeticFunction.vonMangoldt_nonneg
+    totalMass := (x:ℝ)/2 }
+
+private theorem forward_rem {x : ℕ} (he : Even x) (d : ℕ) (hd : Nat.Coprime 6 d) :
+    (forwardSieve x he).rem d = (∑ p ∈ (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2),
+      ArithmeticFunction.vonMangoldt p) - (x:ℝ)/(6*d).totient := by
+  classical
+  have hsum : (forwardSieve x he).multSum d = ∑ p ∈ (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2), ArithmeticFunction.vonMangoldt p := by
+    change (∑ m ∈ (fifthClass x).image (fun p => p+2), if d ∣ m then ArithmeticFunction.vonMangoldt (m-2) else 0) = _
+    rw [Finset.sum_image (fun _ _ _ _ h => Nat.add_right_cancel h)]
+    simp only [Nat.add_sub_cancel,←Finset.sum_filter,fifthClass,Finset.filter_filter]
+  rw [BoundingSieve.rem,hsum]
+  congr 1
+  change ((d.totient:ℝ))⁻¹*((x:ℝ)/2)=_
+  rw [Nat.totient_mul hd,show Nat.totient 6=2 by decide,Nat.cast_mul,Nat.cast_ofNat]
+  ring
+
+private theorem forward_sifted (x : ℕ) (he : Even x) :
+    (forwardSieve x he).siftedSum = ∑ p ∈ (fifthClass x).filter (fun p => (GoldbachRoughFifth.primorial x).Coprime (p+2)),
+      ArithmeticFunction.vonMangoldt p := by
+  classical
+  change (∑ m ∈ (fifthClass x).image (fun p => p+2), if (GoldbachRoughFifth.primorial x).Coprime m then ArithmeticFunction.vonMangoldt (m-2) else 0) = _
+  rw [Finset.sum_image (fun _ _ _ _ h => Nat.add_right_cancel h)]
+  simp only [Nat.add_sub_cancel,Finset.sum_filter]
+
+private theorem forward_level_cut : ∀ᶠ x : ℕ in Filter.atTop,
+    6*level x ≤ ⌊(x:ℝ)^(19/40:ℝ)⌋₊ := by
+  have hl := ((tendsto_rpow_atTop (by norm_num : 0 < (1/40:ℝ))).comp
+    (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (6:ℝ)
+  filter_upwards [hl,Filter.eventually_ge_atTop (1:ℕ)] with x hx hx₁
+  have hp : 0 < (x:ℝ) := by exact_mod_cast hx₁
+  apply (Nat.le_floor_iff (by positivity)).mpr
+  rw [Nat.cast_mul,Nat.cast_ofNat]
+  calc
+    6*(level x:ℝ) ≤ (x:ℝ)^(1/40:ℝ)*(x:ℝ)^(9/20:ℝ) :=
+      mul_le_mul hx (Nat.floor_le (by positivity)) (Nat.cast_nonneg _) (by positivity)
+    _ = _ := by rw [←Real.rpow_add hp]; norm_num
+
+private theorem forward_rosser_main : ∃ k : ℝ, 0 < k ∧ ∀ᶠ x : ℕ in Filter.atTop, ∀ he : Even x,
+    k*sieveDensity x ≤ (forwardSieve x he).mainSum (lowerRosserWeight (GoldbachRoughFifth.primorial x) (level x)) := by
+  obtain ⟨K,hK,hlocal⟩ := short_interval_product_input
+  obtain ⟨k,hk,D₀,hmain⟩ := RoughFifthSieve.fixedLowerDensity hK
+  refine ⟨k,hk,?_⟩
+  filter_upwards [tendsto_level.eventually (Filter.eventually_ge_atTop D₀),eventually_fifth_factor_cutoffs,Filter.eventually_ge_atTop (32:ℕ)] with x hD hc hx
+  intro he
+  let D := level x
+  let z := ⌈(D:ℝ)^(1/(11/5:ℝ))⌉₊
+  have hcut (p : ℕ) (hp : p∈(GoldbachRoughFifth.primorial x).primeFactors) : p < z := by
+    rw [primorial_factors] at hp
+    exact (hc p (Finset.mem_filter.mp hp).2.2.1).1
+  have hz : 2 ≤ z := (hc 2 (by norm_num; omega)).1.le
+  obtain ⟨hprod,htab⟩ := local_sieve_table x he D z hcut
+  change k*sieveDensity x ≤ (centralSieve x he).mainSum _
+  rw [htab,←hprod]
+  exact hmain D hD (centralSieve x he) (hlocal x he) hz
+
+-- Forward sieve mass in the residue that can supply two summands for a 4 mod 6 target.
+theorem chen_forward_rough_mass : ∃ c : ℝ, 0 < c ∧ ∀ᶠ x : ℕ in Filter.atTop,
+    6 ∣ x → c*(x:ℝ)/Real.log x ≤
+      ∑ p ∈ (fifthClass x).filter (fun p => (GoldbachRoughFifth.primorial x).Coprime (p+2)), ArithmeticFunction.vonMangoldt p := by
+  classical
+  obtain ⟨k,hk,hm⟩ := forward_rosser_main
+  obtain ⟨b,hb,hden⟩ := sieveDensity_invlog_lower
+  obtain ⟨C,hC,hbv⟩ := chen_forward_divisor_distribution (19/40) 2 (by norm_num) (by norm_num)
+  have hlog := (Real.tendsto_log_atTop.comp (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (4*C/(k*b))
+  refine ⟨k*b/4,by positivity,?_⟩
+  filter_upwards [hm,hbv,forward_level_cut,hlog,Filter.eventually_ge_atTop (32:ℕ),eventually_fifth_factor_cutoffs] with x hmain hdist hcut hlogx hx hc
+  intro hx6
+  have he : Even x := even_iff_two_dvd.mpr (dvd_trans (by decide : 2 ∣ 6) hx6)
+  let S := forwardSieve x he
+  let D := level x
+  let P := GoldbachRoughFifth.primorial x
+  let w := lowerRosserWeight P D
+  have hpos : 0 < Real.log (x:ℝ) := Real.log_pos (by exact_mod_cast (show 1 < x by omega))
+  have hP : Nat.Coprime 6 P := (primorial_coprime x).symm.coprime_dvd_left hx6
+  have primes (p : ℕ) (hp : p∈P.primeFactors) : p < D := by
+    change p∈(GoldbachRoughFifth.primorial x).primeFactors at hp
+    rw [primorial_factors] at hp
+    exact (hc p (Finset.mem_filter.mp hp).2.2.1).2
+  have hcert := lowerRosserWeight_certificate (primorial_squarefree x) (primorial_squarefree x).ne_zero primes
+  have hL := mainSum_sub_lowerErrSum_le_siftedSum (S:=S) D w hcert (lowerRosserWeight_hasLowerLevelSupport P D)
+  have herr : lowerErrSum S D w ≤ C*x*(Real.log x)^(-(2:ℝ)) := by
+    let G := P.divisors.filter (fun d => d < D)
+    let T := (Finset.Icc 1 D).filter fun d => Nat.Coprime 6 d
+    let e (d : ℕ) := |(∑ p ∈ (Finset.Ioc 0 x).filter (fun p => Nat.mod p 6=5 ∧ d ∣ p+2), ArithmeticFunction.vonMangoldt p) - (x:ℝ)/(6*d).totient|
+    have hsub : G ⊆ T := by
+      intro d hd
+      obtain ⟨hm,hlt⟩ := Finset.mem_filter.mp hd
+      exact Finset.mem_filter.mpr ⟨Finset.mem_Icc.mpr ⟨Nat.pos_of_mem_divisors hm,hlt.le⟩,hP.coprime_dvd_right (Nat.dvd_of_mem_divisors hm)⟩
+    calc
+      _ ≤ ∑ d ∈ G, e d := by
+        apply Finset.sum_le_sum
+        intro d hd
+        have hdc := (Finset.mem_filter.mp (hsub hd)).2
+        change |lowerRosserWeight P D d| * |(forwardSieve x he).rem d| ≤ _
+        rw [forward_rem he d hdc]
+        exact mul_le_of_le_one_left (abs_nonneg _) (abs_lowerRosserWeight_le_one P D d)
+      _ ≤ ∑ d ∈ T, e d := Finset.sum_le_sum_of_subset_of_nonneg hsub (fun _ _ _ => abs_nonneg _)
+      _ ≤ _ := hdist D hcut
+  have hlow := mul_le_mul_of_nonneg_left (hmain he) (by positivity : 0 ≤ (x:ℝ)/2)
+  have hdens := mul_le_mul_of_nonneg_left (hden x (by omega) he) (by positivity : 0 ≤ ((x:ℝ)/2)*k)
+  have hsmall : C*(x:ℝ)*(Real.log x)^(-(2:ℝ)) ≤ (k*b/4)*x/Real.log x := by
+    have hl := (div_le_iff₀ (mul_pos hk hb)).mp hlogx
+    change 4*C ≤ Real.log (x:ℝ)*(k*b) at hl
+    rw [Real.rpow_neg hpos.le,Real.rpow_two,←div_eq_mul_inv]
+    apply (div_le_div_iff₀ (sq_pos_of_pos hpos) hpos).mpr
+    nlinarith only [mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hl (Nat.cast_nonneg x)) hpos.le]
+  change (x:ℝ)/2*S.mainSum w-lowerErrSum S D w ≤ S.siftedSum at hL
+  rw [←forward_sifted x he]
+  change _ ≤ S.siftedSum
+  change (x:ℝ)/2*(k*sieveDensity x) ≤ (x:ℝ)/2*S.mainSum w at hlow
+  have hex : ((x:ℝ)/2*k)*(b/Real.log x) = (k*b/4)*x/Real.log x+(k*b/4)*x/Real.log x := by ring
+  rw [hex] at hdens
+  linarith only [hL,herr,hlow,hdens,hsmall]
+
+private theorem fifth_power_rough {x p j : ℕ} (hx : x=6^j) (hp : p∈fifthClass x)
+    (hcop : (GoldbachRoughFifth.primorial x).Coprime (p+2)) : x < (p+2).minFac^5 := by
+  let r := (p+2).minFac
+  have hr : r.Prime := Nat.minFac_prime (by omega : p+2≠1)
+  have hdiv : r ∣ p+2 := Nat.minFac_dvd _
+  have h5 : Nat.ModEq 6 p 5 := (Finset.mem_filter.mp hp).2
+  have h6 : (p+2).Coprime 6 := (h5.add_right 2).gcd_eq.trans (by decide)
+  have hnd : ¬r ∣ x := by
+    intro hx'
+    rw [hx] at hx'
+    have hh := Nat.dvd_gcd hdiv (hr.dvd_of_dvd_pow hx')
+    rw [show (p+2).gcd 6=1 from h6] at hh
+    exact hr.not_dvd_one hh
+  by_contra! hsmall
+  have hle : r ≤ x := (Nat.le_self_pow (by decide : 5≠0) r).trans hsmall
+  have hs : r∈sievingPrimes x := Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (by omega),hr,hsmall,hnd⟩
+  have hP : r ∣ GoldbachRoughFifth.primorial x := Finset.dvd_prod_of_mem id hs
+  have he := Nat.dvd_gcd hP hdiv
+  rw [show (GoldbachRoughFifth.primorial x).gcd (p+2)=1 from hcop] at he
+  exact hr.not_dvd_one he
+
+-- The square root contribution from prime powers can be removed uniformly.
+-- On powers of six the sieve omits just the primes two and three, both already
+-- excluded by the chosen residue of p+2.
+theorem chen_forward_rough_primes : ∃ c : ℝ, 0 < c ∧ ∀ᶠ x : ℕ in Filter.atTop,
+    (∃ j : ℕ, x=6^j) → c*x ≤
+      ((((fifthClass x).filter fun p => p.Prime ∧ x < (p+2).minFac^5).card):ℝ)*(Real.log x)^2 := by
+  classical
+  obtain ⟨k,hk,hmain⟩ := chen_forward_rough_mass
+  have hsmall := eventually_bvPrimePower_cost 1 (k/2) (by positivity)
+  refine ⟨k/2,by positivity,?_⟩
+  filter_upwards [hmain,hsmall,Filter.eventually_ge_atTop (6:ℕ)] with x hm hs hx
+  rintro ⟨j,hj⟩
+  have hdiv : 6 ∣ x := by
+    cases j with
+    | zero => have h := (show x=1 by simpa only [pow_zero] using hj); omega
+    | succ j => rw [hj,pow_succ]; exact dvd_mul_left _ _
+  have hmass := hm hdiv
+  have hl : 0 < Real.log (x:ℝ) := Real.log_pos (by exact_mod_cast (show 1 < x by omega))
+  have hcap := hs 1 (by simpa using (Real.one_le_rpow (by exact_mod_cast (show 1 ≤ x by omega)) (by norm_num : 0 ≤ (9/20:ℝ))))
+  rw [Nat.cast_one,one_mul,Real.rpow_one] at hcap
+  let S := (fifthClass x).filter (fun p => (GoldbachRoughFifth.primorial x).Coprime (p+2))
+  let T := (fifthClass x).filter (fun p => p.Prime ∧ x < (p+2).minFac^5)
+  have hsub : S.filter Nat.Prime ⊆ T := by
+    intro p hp
+    obtain ⟨hg,hp⟩ := Finset.mem_filter.mp hp
+    obtain ⟨hc,hr⟩ := Finset.mem_filter.mp hg
+    exact Finset.mem_filter.mpr ⟨hc,hp,fifth_power_rough hj hc hr⟩
+  have hsum : (∑ p ∈ S.filter Nat.Prime, ArithmeticFunction.vonMangoldt p) ≤ (T.card:ℝ)*Real.log x := by
+    calc
+      _ ≤ ∑ _p ∈ S.filter Nat.Prime, Real.log x := by
+        apply Finset.sum_le_sum
+        intro p hp
+        obtain ⟨hg,hp'⟩ := Finset.mem_filter.mp hp
+        have hle := (Finset.mem_Ioc.mp (Finset.mem_filter.mp (Finset.mem_filter.mp hg).1).1).2
+        rw [ArithmeticFunction.vonMangoldt_apply_prime hp']
+        exact Real.log_le_log (by exact_mod_cast hp'.pos) (by exact_mod_cast hle)
+      _ ≤ _ := by simp only [Finset.sum_const,nsmul_eq_mul]; exact mul_le_mul_of_nonneg_right (by exact_mod_cast Finset.card_le_card hsub) hl.le
+  have herr : (∑ p ∈ S.filter (fun p => ¬p.Prime), ArithmeticFunction.vonMangoldt p) ≤ Chebyshev.psi x-Chebyshev.theta x := by
+    rw [Chebyshev.psi_sub_theta_eq_sum_not_prime,Nat.floor_natCast]
+    apply Finset.sum_le_sum_of_subset_of_nonneg
+    · intro p hp
+      obtain ⟨hs,hn⟩ := Finset.mem_filter.mp hp
+      exact Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp (Finset.mem_filter.mp hs).1).1,hn⟩
+    · exact fun _ _ _ => ArithmeticFunction.vonMangoldt_nonneg
+  have hsplit := Finset.sum_filter_add_sum_filter_not S Nat.Prime ArithmeticFunction.vonMangoldt
+  change k*x/Real.log x ≤ ∑ p ∈ S, ArithmeticFunction.vonMangoldt p at hmass
+  rw [←hsplit] at hmass
+  have htotal := hmass.trans (add_le_add hsum (herr.trans hcap))
+  rw [show k*(x:ℝ)/Real.log x=k/2*x/Real.log x+k/2*x/Real.log x by ring] at htotal
+  have hpp : k/2*x/Real.log x ≤ (T.card:ℝ)*Real.log x := by linarith only [htotal]
+  have hg := (div_le_iff₀ hl).mp hpp
+  simpa only [sq,mul_assoc] using hg
+
+-- Pass from six-adic scales to every upper bound. At most the last two values
+-- can have five factors, because their shifted product would have to exceed x.
+theorem chen_forward_four_factor_floor : ∃ c : ℝ, 0 < c ∧ ∀ᶠ U : ℕ in Filter.atTop,
+    c*(U:ℝ) ≤ (((Finset.Ioc 0 U).filter (fun p => Nat.mod p 6=5 ∧ p.Prime ∧
+      (p+2).primeFactorsList.length ≤ 4 ∧ U < 6*(p+2).minFac^5)).card:ℝ)*(Real.log U)^2 := by
+  classical
+  obtain ⟨k,hk,hcount⟩ := chen_forward_rough_primes
+  let x (U : ℕ) := 6^Nat.log 6 U
+  have hxU (U : ℕ) : U < 6*x U := by simpa only [x,pow_succ,Nat.mul_comm] using Nat.lt_pow_succ_log_self (by decide : 1 < 6) U
+  have htop : Filter.Tendsto x Filter.atTop Filter.atTop := by
+    apply Filter.tendsto_atTop_atTop.mpr
+    intro t
+    exact ⟨6*t,fun U hU => by have := hxU U; omega⟩
+  have habs := (isLittleO_log_rpow_rpow_atTop 2 (by norm_num : 0 < (1:ℝ))).bound (show 0 < k/4 by positivity)
+  refine ⟨k/12,by positivity,?_⟩
+  filter_upwards [htop.eventually hcount,htop.eventually (Filter.eventually_ge_atTop (6:ℕ)),
+    htop.eventually ((tendsto_natCast_atTop_atTop (R:=ℝ)).eventually habs),Filter.eventually_ge_atTop (1:ℕ)] with U hcx hx6 herr hU
+  let y := x U
+  have hy : y ≤ U := Nat.pow_log_le_self _ (by omega)
+  have hUy : U < 6*y := hxU U
+  let T := (fifthClass y).filter (fun p => p.Prime ∧ y < (p+2).minFac^5)
+  let A := (Finset.Ioc 0 U).filter (fun p => Nat.mod p 6=5 ∧ p.Prime ∧ (p+2).primeFactorsList.length ≤ 4 ∧ U < 6*(p+2).minFac^5)
+  have hsub : T ⊆ A ∪ Finset.Icc (y-1) y := by
+    intro p hp
+    obtain ⟨h5,hpr,hr⟩ := Finset.mem_filter.mp hp
+    obtain ⟨hi,hmod⟩ := Finset.mem_filter.mp h5
+    obtain ⟨hp₀,hpy⟩ := Finset.mem_Ioc.mp hi
+    by_cases he : p+2 ≤ y
+    · have hl : (p+2).primeFactorsList.length ≤ 4 := by
+        have hprod : (p+2).minFac^(p+2).primeFactorsList.length ≤ (p+2).primeFactorsList.prod := by
+          apply List.pow_length_le_prod
+          intro q hq
+          exact Nat.minFac_le_of_dvd (Nat.prime_of_mem_primeFactorsList hq).two_le (Nat.dvd_of_mem_primeFactorsList hq)
+        rw [Nat.prod_primeFactorsList (by omega)] at hprod
+        by_contra! hbad
+        have hp5 := Nat.pow_le_pow_right (Nat.minFac_pos (p+2)) (by omega : 5 ≤ (p+2).primeFactorsList.length)
+        omega
+      exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨Finset.mem_Ioc.mpr ⟨hp₀,hpy.trans hy⟩,hmod,hpr,hl,by omega⟩)
+    · exact Finset.mem_union_right _ (Finset.mem_Icc.mpr ⟨by omega,hpy⟩)
+  have hcard := (Finset.card_le_card hsub).trans (Finset.card_union_le _ _)
+  have htwo : (Finset.Icc (y-1) y).card ≤ 2 := by rw [Nat.card_Icc]; omega
+  have hdiff : (T.card:ℝ) ≤ A.card+2 := by exact_mod_cast (show T.card ≤ A.card+2 by omega)
+  have hmain : k*(y:ℝ) ≤ (T.card:ℝ)*(Real.log y)^2 := hcx ⟨_,rfl⟩
+  have hlog : 0 ≤ Real.log (y:ℝ) := Real.log_natCast_nonneg _
+  change ‖Real.log (y:ℝ) ^ (2:ℝ)‖ ≤ k/4 * ‖(y:ℝ)^(1:ℝ)‖ at herr
+  rw [Real.rpow_two,Real.rpow_one,Real.norm_eq_abs,Real.norm_eq_abs,abs_of_nonneg (sq_nonneg _),abs_of_nonneg (Nat.cast_nonneg _)] at herr
+  have hscale : (U:ℝ) ≤ 6*(y:ℝ) := by exact_mod_cast hUy.le
+  have hlogU : (Real.log (y:ℝ))^2 ≤ (Real.log (U:ℝ))^2 := pow_le_pow_left₀ hlog (Real.log_le_log (by exact_mod_cast (show 0 < y by omega)) (by exact_mod_cast hy)) 2
+  change k/12*(U:ℝ) ≤ (A.card:ℝ)*(Real.log U)^2
+  linarith only [hmain,mul_le_mul_of_nonneg_right hdiff (sq_nonneg (Real.log y)),herr,
+    mul_le_mul_of_nonneg_left hscale hk.le,mul_le_mul_of_nonneg_left hlogU (Nat.cast_nonneg A.card)]
 
 end
 
