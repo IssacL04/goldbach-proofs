@@ -3491,4 +3491,893 @@ theorem chen_true_outer_all_minor_arcs : ∀ᶠ X : ℕ in atTop,
   change (∑u,‖L u‖^2)*(X:ℝ)^(1/288:ℝ)≤_ at hl
   linarith only [hl,hR]
 
+open private circleSegment shortTwist grid_phase freqPart targetConvolution freqPart_add_compl mem_roughChenPrimes from Conjectures.Goldbach.ChenShortTargetWindow
+
+noncomputable def chenRawOuter (v N n : ℕ) : ℂ :=
+  chenOuterDivisorSum (v^38) (v^38) (v^71) (fun d=>(chenExactPrimeCoeff N d:ℂ)) (fun e=>(chenOddSecondCoeff N e:ℂ)) n
+
+noncomputable def chenOuterResidual (v N n : ℕ) : ℂ := (chenExactProduct N n:ℂ)-chenRawOuter v N n
+
+noncomputable def chenOuterEnergyConstant : ℝ :=
+  2*(8*(17000000+((3^48:ℕ):ℝ)^2)+5000000*(2:ℝ)^192)+8
+
+private theorem chen_outer_residual_height {x N n : ℕ} (hx : 4≤x) (hN : 2*x+2≤N) (hn : n∈Ico x (2*x))
+    (T : ℝ) (hT : 0≤T) (hτ : ∀d,d≤2*x+2 → (d.divisors.card:ℝ)≤T) (v : ℕ) :
+    ‖chenOuterResidual v N n‖≤2*T^2 := by
+  have hn' := mem_Ico.mp hn
+  have hN' : 2≤N := by omega
+  let a (d : ℕ) : ℂ := chenExactPrimeCoeff N d
+  let b (e : ℕ) : ℂ := chenOddSecondCoeff N e
+  have ha (d : ℕ) (hd : d∈n.divisors) : ‖a d‖≤1 := by
+    simpa only [a,Complex.norm_real,Real.norm_eq_abs] using (chen_exact_coeff_height hN' (Nat.pos_of_mem_divisors hd) ((Nat.le_of_dvd (Nat.pos_of_ne_zero (Nat.mem_divisors.mp hd).2) (Nat.dvd_of_mem_divisors hd)).trans (by omega : n≤N))).1
+  have hb (e : ℕ) (he : e∈(n+2).divisors) : ‖b e‖≤1 := by
+    dsimp only [b,chenOddSecondCoeff];split
+    · simpa only [Complex.norm_real,Real.norm_eq_abs] using (chen_exact_coeff_height hN' (Nat.pos_of_mem_divisors he) ((Nat.le_of_dvd (Nat.pos_of_ne_zero (Nat.mem_divisors.mp he).2) (Nat.dvd_of_mem_divisors he)).trans (by omega : n+2≤N))).2
+    · simp
+  have hdh := hτ n (by omega)
+  have heh := hτ (n+2) (by omega)
+  have hhA : ‖∑d∈n.divisors,a d‖≤T := ((norm_sum_le ..).trans (sum_le_sum ha)).trans (by simpa using hdh)
+  have hhB : ‖∑e∈(n+2).divisors,b e‖≤T := ((norm_sum_le ..).trans (sum_le_sum hb)).trans (by simpa using heh)
+  have hprod : ‖(chenExactProduct N n:ℂ)‖≤T^2 := by
+    rw [←chen_odd_divisor_physical (by omega : 2<n),chenDivisorProduct]
+    push_cast
+    change ‖(∑d∈n.divisors,a d)*(∑e∈(n+2).divisors,b e)‖≤T^2
+    rw [norm_mul];exact (mul_le_mul hhA hhB (norm_nonneg _) hT).trans_eq (sq _).symm
+  have hR (d : ℕ) (hd : d∈n.divisors) (e : ℕ) (he : e∈(n+2).divisors) :
+      ‖if v^71<d.lcm e ∧ (v^38<d ∨ v^38<e) then a d*b e else 0‖≤1 := by
+    split
+    · rw [norm_mul];exact mul_le_one₀ (ha d hd) (norm_nonneg _) (hb e he)
+    · simp
+  have hrow (d : ℕ) (hd : d∈n.divisors) :
+      ‖∑e∈(n+2).divisors,if v^71<d.lcm e ∧ (v^38<d ∨ v^38<e) then a d*b e else 0‖≤T :=
+    ((norm_sum_le ..).trans (sum_le_sum (hR d hd))).trans (by simpa using heh)
+  have houter : ‖chenRawOuter v N n‖≤T^2 := by
+    change ‖∑d∈n.divisors,∑e∈(n+2).divisors,if v^71<d.lcm e ∧ (v^38<d ∨ v^38<e) then a d*b e else 0‖≤T^2
+    apply ((norm_sum_le ..).trans (sum_le_sum hrow)).trans
+    rw [sum_const,nsmul_eq_mul];exact (mul_le_mul_of_nonneg_right hdh hT).trans_eq (sq _).symm
+  exact (norm_sub_le ..).trans (by linarith only [hprod,houter])
+
+/-- The two endpoints of the physical dyadic support cost at most twice the length of a short window. -/
+theorem chen_outer_cyclic_twists : ∀ᶠ x : ℕ in atTop,
+    let v := Nat.nthRoot 96 x
+    ∀J N : ℕ,∀ [NeZero J],2*x≤J → 2*x+2≤N → ∀ω : ZMod J,¬chenPowerMajorArc v (((-ω).val:ℝ)/J) →
+    (∑u : ZMod J,‖shortTwist x.sqrt ω (circleSegment x x (chenOuterResidual v N)) u‖^2)*(x:ℝ)^(1/288:ℝ)≤
+      chenOuterEnergyConstant*(x:ℝ)^2 := by
+  filter_upwards [chen_true_outer_all_minor_arcs,reciprocal_height,eventually_ge_atTop (16:ℕ)] with x hmean hp hx
+  intro v J N _ hJ hN ω hm
+  let H := x.sqrt
+  let T := (x:ℝ)^(1/256:ℝ)
+  let W := 2*T^2
+  let w := (x:ℝ)^(1/288:ℝ)
+  let K : ℝ := 2*(8*(17000000+((3^48:ℕ):ℝ)^2)+5000000*(2:ℝ)^192)
+  have hx₁ : 1≤x := by omega
+  have hx₀ : (0:ℝ)<x := by exact_mod_cast hx₁
+  have hr : (1:ℝ)≤x := by exact_mod_cast hx₁
+  have hw : 0≤w := Real.rpow_nonneg hx₀.le _
+  have hroot : 0<H := Nat.sqrt_pos.mpr hx₁
+  have hH : H≤x := Nat.sqrt_le_self _
+  have hlo : v^96≤x := Nat.pow_nthRoot_le_iff.mpr (Or.inl (by decide))
+  have hv : 0<v := (Nat.le_nthRoot_iff (by decide : 96≠0)).mpr (by simpa using hx₁)
+  have hcut : v^71≤N := ((Nat.pow_le_pow_right hv (by decide : 71≤96)).trans hlo).trans (by omega)
+  have hτ (d : ℕ) (hd : d≤2*x+2) : (d.divisors.card:ℝ)≤T := by
+    have h4 := (Nat.mul_le_mul_right x (show 4≤x by omega)).trans_eq (show x*x=x^2 by ring)
+    exact (hp d (hd.trans ((by omega : 2*x+2≤x^2).trans (Nat.pow_le_pow_right hx₁ (by decide))))).1
+  have hs := chen_segment_circle_energy x x H hroot hH (by omega : x+x≤J) (chenOuterResidual v N) ω W (by dsimp [W];positivity)
+    (fun n hn=>chen_outer_residual_height (by omega : 4≤x) hN (by simpa [two_mul] using hn) T (Real.rpow_nonneg hx₀.le _) hτ v)
+  have he := hmean N hcut (by omega) (((-ω).val:ℝ)/J) hm
+  have heq : (RealPhase.phase (((-ω).val:ℝ)/J))⁻¹=ZMod.stdAddChar ω := by rw [←grid_phase,AddChar.map_neg_eq_inv,inv_inv]
+  rw [heq] at he
+  let F := ∑u : Fin x,‖∑i : Fin H,(ZMod.stdAddChar ω)^i.val*chenOuterResidual v N (x+u.val-i.val)‖^2
+  change F*w≤K*(x:ℝ)^2 at he
+  have hHsq : (H:ℝ)^2≤x := by exact_mod_cast (show H^2≤x by simpa only [sq] using Nat.sqrt_le x)
+  have hHsqrt : (H:ℝ)≤Real.sqrt x := (Real.le_sqrt (Nat.cast_nonneg _) (Nat.cast_nonneg _)).mpr hHsq
+  have hTw : T^4*w≤Real.sqrt x := by
+    dsimp only [T,w];rw [←Real.rpow_mul_natCast hx₀.le,←Real.rpow_add hx₀,Real.sqrt_eq_rpow]
+    apply Real.rpow_le_rpow_of_exponent_le hr;norm_num
+  have hed : 2*(H:ℝ)*((H:ℝ)*W)^2*w≤8*(x:ℝ)^2 := calc
+    _=8*(H:ℝ)^2*((H:ℝ)*(T^4*w)) := by dsimp only [W];ring
+    _≤8*(x:ℝ)*(Real.sqrt x*Real.sqrt x) := by gcongr
+    _=_ := by rw [Real.mul_self_sqrt hx₀.le];ring
+  apply (mul_le_mul_of_nonneg_right hs hw).trans
+  change (F+2*(H:ℝ)*((H:ℝ)*W)^2)*w≤(K+8)*(x:ℝ)^2
+  linarith only [he,hed]
+
+/-- The discarded bins contain every Fourier mode whose bin meets a rational major arc. -/
+noncomputable def chenPaddedMinorModes (v J B : ℕ) [NeZero J] : Finset (ZMod J) :=
+  univ.filter fun k=>∀e∈range B,¬chenPowerMajorArc v (((-(k-(B:ZMod J)+(e:ZMod J))).val:ℝ)/J)
+
+theorem chen_padded_major_witness {v J B : ℕ} [NeZero J] {k : ZMod J} (hk : k∉chenPaddedMinorModes v J B) :
+    ∃ e<B,∃r : ℚ,r.den<16*v^4 ∧ |((-(k-(B:ZMod J)+(e:ZMod J))).val:ℝ)/J-(r:ℝ)|≤1/((r.den:ℝ)*((v:ℝ)^44+1)) := by
+  classical
+  simp only [chenPaddedMinorModes,mem_filter,mem_univ,true_and,mem_range,not_forall,not_not] at hk
+  obtain ⟨e,he,r,hr,hh⟩ := hk
+  exact ⟨e,he,r,hr,hh⟩
+
+noncomputable def chenDyadicPartner (x J : ℕ) [NeZero J] (p : ZMod J) : ℂ := if p.val∈roughChenPrimes x then 1 else 0
+
+noncomputable def chenPaidMinorTarget (x J N B : ℕ) [NeZero J] (n : ℕ) : ℂ :=
+  let v := Nat.nthRoot 96 x
+  targetConvolution (freqPart (chenPaddedMinorModes v J B) (circleSegment x x (chenOuterResidual v N))) (chenDyadicPartner x J) (n:ZMod J)
+
+theorem chen_outer_minor_target_energy : ∀ᶠ x : ℕ in atTop,∀J Y B N : ℕ,∀ [NeZero J],
+    0<B → 16*x.sqrt*B≤J → J≤128*x.sqrt*B → Y+x.sqrt<J → 2*x≤J → 2*x+2≤N →
+    (x.sqrt:ℝ)*(∑n∈Icc Y (Y+x.sqrt),‖chenPaidMinorTarget x J N B n‖^2)*(x:ℝ)^(1/288:ℝ)≤
+      2048*(J:ℝ)*chenOuterEnergyConstant*(x:ℝ)^2 := by
+  filter_upwards [chen_outer_cyclic_twists,eventually_ge_atTop (16:ℕ)] with x hcycle hx
+  intro J Y B N _ hB hwidth hupper hY hJ hN
+  let v := Nat.nthRoot 96 x
+  let H := x.sqrt
+  let S := chenPaddedMinorModes v J B
+  let D := univ.filter (fun ω : ZMod J=>chenPowerMajorArc v (((-ω).val:ℝ)/J))
+  let w := (x:ℝ)^(1/288:ℝ)
+  let A := chenOuterEnergyConstant*(x:ℝ)^2
+  let T := A/(w*(H:ℝ)^2)
+  let f := circleSegment (J:=J) x x (chenOuterResidual v N)
+  let g := chenDyadicPartner x J
+  have hH : 0<H := Nat.sqrt_pos.mpr (by omega)
+  have hr : (0:ℝ)<H := by exact_mod_cast hH
+  have hw : 0<w := Real.rpow_pos_of_pos (by exact_mod_cast (show 0<x by omega)) _
+  have hT : 0≤T := by dsimp [T,A,chenOuterEnergyConstant];positivity
+  have hmean (ω : ZMod J) (hω : ω∉D) : (∑u,‖shortTwist H ω f u‖^2)≤T*(H:ℝ)^2 := by
+    have hm : ¬chenPowerMajorArc v (((-ω).val:ℝ)/J) := by simpa [D] using hω
+    have he := hcycle J N hJ hN ω hm
+    apply le_of_mul_le_mul_right (a:=w) _ hw
+    change (∑u,‖shortTwist H ω f u‖^2)*w≤_
+    exact he.trans_eq (by dsimp [T,A];field_simp [hw.ne',hr.ne'])
+  have hsep (k : ZMod J) (hk : k∈S) (e : ℕ) (he : e∈range B) : k-(B:ZMod J)+(e:ZMod J)∉D := by
+    have hh := (mem_filter.mp hk).2 e he
+    simpa [D] using hh
+  have he := chen_minor_window_from_twisted_means hH hB hwidth hupper hY f g S D T hT hsep hmean
+  have hg : (∑u : ZMod J,‖g u‖^2)≤(J:ℝ) := by
+    have h (u : ZMod J) (_ : u∈univ) : ‖g u‖^2≤1 := by dsimp only [g,chenDyadicPartner];split <;> norm_num
+    simpa [ZMod.card] using (sum_le_sum h)
+  have hbound := he.trans (mul_le_mul_of_nonneg_left hg (by positivity : 0≤2048*(H:ℝ)*T))
+  apply ((mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hbound hr.le) hw.le).trans_eq ?_)
+  dsimp only [T,A];field_simp [hr.ne',hw.ne']
+
+noncomputable def chenTargetMinorError (x N n : ℕ) : ℂ := chenPaidMinorTarget x (36*x+6) N x.sqrt n
+
+noncomputable def chenTargetMinorConstant : ℝ := 262144*chenOuterEnergyConstant
+
+private theorem chen_outer_target_energy_fixed : ∀ᶠ x : ℕ in atTop,∀ Y N : ℕ,Y+x.sqrt<36*x+6 → 2*x+2≤N →
+    (∑n∈Icc Y (Y+x.sqrt),‖chenTargetMinorError x N n‖^2)*(x:ℝ)^(1/288:ℝ)≤chenTargetMinorConstant*x.sqrt*(x:ℝ)^2 := by
+  filter_upwards [chen_outer_minor_target_energy,eventually_ge_atTop (16:ℕ)] with x h hx
+  intro Y N hY hN
+  let H := x.sqrt
+  have hHₙ : 4≤H := Nat.le_sqrt.mpr (by omega)
+  have hHsq : H*H≤x := Nat.sqrt_le _
+  have hHlt : x<(H+1)*(H+1) := by simpa only [sq] using Nat.lt_succ_sqrt' x
+  have hwidth : 16*H*H≤36*x+6 := by nlinarith only [hHsq]
+  have hupper : 36*x+6≤128*H*H := by nlinarith only [hHlt,Nat.mul_le_mul_right H hHₙ,hHₙ]
+  have he := h (36*x+6) Y H N (by omega) hwidth hupper hY (by omega) hN
+  have hr : (0:ℝ)<H := by exact_mod_cast (show 0<H by omega)
+  have hu : (36*x+6:ℕ)≤128*H*H := hupper
+  have hcast : ((36*x+6:ℕ):ℝ)≤128*(H:ℝ)*H := by exact_mod_cast hu
+  have hconst : 0≤2048*chenOuterEnergyConstant*(x:ℝ)^2 := by dsimp [chenOuterEnergyConstant];positivity
+  apply le_of_mul_le_mul_left (a:=(H:ℝ)) _ hr
+  change (H:ℝ)*((∑n∈Icc Y (Y+H),‖chenTargetMinorError x N n‖^2)*(x:ℝ)^(1/288:ℝ))≤_
+  rw [←mul_assoc]
+  apply he.trans
+  dsimp only [chenTargetMinorConstant]
+  linarith only [mul_le_mul_of_nonneg_right hcast hconst]
+
+/-- The arbitrary target mask only costs its cardinality in the squared error. -/
+theorem chen_outer_target_mask_moment : ∀ᶠ x : ℕ in atTop,∀ Y N : ℕ,Y+x.sqrt<36*x+6 → 2*x+2≤N →
+    ∀ E : Finset ℕ,E⊆Icc Y (Y+x.sqrt) →
+    (∑n∈E,‖chenTargetMinorError x N n‖)^2*(x:ℝ)^(1/288:ℝ)≤
+      (E.card:ℝ)*(chenTargetMinorConstant*x.sqrt*(x:ℝ)^2) := by
+  filter_upwards [chen_outer_target_energy_fixed] with x hx
+  intro Y N hY hN E hE
+  have h := sq_sum_le_card_mul_sum_sq (s:=E) (f:=fun n=>‖chenTargetMinorError x N n‖)
+  have hh := sum_le_sum_of_subset_of_nonneg hE (fun n _ _=>sq_nonneg ‖chenTargetMinorError x N n‖)
+  have hw : 0≤(x:ℝ)^(1/288:ℝ) := Real.rpow_nonneg (Nat.cast_nonneg _) _
+  calc _ ≤ ((E.card:ℝ)*∑n∈E,‖chenTargetMinorError x N n‖^2)*(x:ℝ)^(1/288:ℝ) := mul_le_mul_of_nonneg_right h hw
+       _ = (E.card:ℝ)*((∑n∈E,‖chenTargetMinorError x N n‖^2)*(x:ℝ)^(1/288:ℝ)) := by ring
+       _ ≤ _ := mul_le_mul_of_nonneg_left ((mul_le_mul_of_nonneg_right hh hw).trans (hx Y N hY hN)) (Nat.cast_nonneg _)
+
+theorem chen_outer_bad_target_count : ∀ᶠ x : ℕ in atTop,∀ Y N : ℕ,Y+x.sqrt<36*x+6 → 2*x+2≤N →
+    (((Icc Y (Y+x.sqrt)).filter fun n=>(x:ℝ)^(1-1/1152:ℝ)≤‖chenTargetMinorError x N n‖).card:ℝ)*
+      (x:ℝ)^(1/576:ℝ)≤chenTargetMinorConstant*x.sqrt := by
+  classical
+  filter_upwards [chen_outer_target_energy_fixed,eventually_ge_atTop (1:ℕ)] with x hx hx₁
+  intro Y N hY hN
+  let S := (Icc Y (Y+x.sqrt)).filter fun n=>(x:ℝ)^(1-1/1152:ℝ)≤‖chenTargetMinorError x N n‖
+  let t := (x:ℝ)^(1-1/1152:ℝ)
+  let w := (x:ℝ)^(1/288:ℝ)
+  have hr : (0:ℝ)<x := by exact_mod_cast hx₁
+  have hw : 0≤w := Real.rpow_nonneg hr.le _
+  have he := sum_le_sum (s:=S) (fun n hn=>pow_le_pow_left₀ (Real.rpow_nonneg hr.le _) (mem_filter.mp hn).2 2)
+  rw [sum_const,nsmul_eq_mul] at he
+  have hh := he.trans (sum_le_sum_of_subset_of_nonneg (filter_subset ..) (fun n _ _=>sq_nonneg ‖chenTargetMinorError x N n‖))
+  have hmass : ((S.card:ℝ)*t^2)*w≤chenTargetMinorConstant*x.sqrt*(x:ℝ)^2 := (mul_le_mul_of_nonneg_right hh hw).trans (hx Y N hY hN)
+  have hpow : t^2*w=(x:ℝ)^(1/576:ℝ)*(x:ℝ)^2 := by
+    dsimp only [t,w];rw [←Real.rpow_mul_natCast hr.le,←Real.rpow_add hr,←Real.rpow_natCast (x:=(x:ℝ)) (n:=2),←Real.rpow_add hr];norm_num
+  rw [mul_assoc,hpow,←mul_assoc] at hmass
+  exact le_of_mul_le_mul_right hmass (sq_pos_of_pos hr)
+
+noncomputable def chenOuterMajorTarget (x N n : ℕ) : ℂ :=
+  let J := 36*x+6
+  let v := Nat.nthRoot 96 x
+  let f := circleSegment (J:=J) x x (chenOuterResidual v N)
+  let o := circleSegment (J:=J) x x (chenRawOuter v N)
+  let S := chenPaddedMinorModes v J x.sqrt
+  targetConvolution (freqPart Sᶜ f) (chenDyadicPartner x J) (n:ZMod J)+targetConvolution o (chenDyadicPartner x J) (n:ZMod J)
+
+private theorem chen_segment_residual_add {J : ℕ} [NeZero J] (v N x : ℕ) :
+    circleSegment (J:=J) x x (chenOuterResidual v N)+circleSegment x x (chenRawOuter v N)=circleSegment x x (fun n=>(chenExactProduct N n:ℂ)) := by
+  funext a;dsimp only [Pi.add_apply,circleSegment,chenOuterResidual];split <;> simp
+
+private theorem chen_conv_add_self {J : ℕ} [NeZero J] (a b g : ZMod J→ℂ) (n : ZMod J) :
+    targetConvolution (a+b) g n=targetConvolution a g n+targetConvolution b g n := by
+  simp only [targetConvolution,Pi.add_apply,add_mul,sum_add_distrib]
+
+private theorem chen_full_target_split (x N n : ℕ) :
+    chenTargetMinorError x N n+chenOuterMajorTarget x N n=
+      targetConvolution (circleSegment x x (fun d=>(chenExactProduct N d:ℂ))) (chenDyadicPartner x (36*x+6)) (n:ZMod (36*x+6)) := by
+  dsimp only [chenTargetMinorError,chenPaidMinorTarget,chenOuterMajorTarget]
+  rw [←add_assoc,←chen_conv_add_self,freqPart_add_compl,←chen_conv_add_self,chen_segment_residual_add]
+
+private theorem chen_full_exception_zero {x Y H n : ℕ} (hn : n∈exceptions Y H) (hJ : n<36*x+6) (N : ℕ) :
+    targetConvolution (circleSegment x x (fun d=>(chenExactProduct N d:ℂ))) (chenDyadicPartner x (36*x+6)) (n:ZMod (36*x+6))=0 := by
+  classical
+  obtain ⟨_,_,hn'⟩ := mem_filter.mp hn
+  apply sum_eq_zero;intro a ha
+  let j := 36*x+6
+  let b := (n:ZMod j)-a
+  by_cases hseg : x≤a.val ∧ a.val<x+x
+  · rw [circleSegment,ite_eq_left hseg]
+    by_cases hp : b.val∈roughChenPrimes x
+    · have hpc := (mem_roughChenPrimes.mp hp).2.2.1
+      have hpb := (mem_Ioc.mp (mem_roughChenPrimes.mp hp).1).2
+      have he : ((a.val+b.val:ℕ):ZMod j)=(n:ZMod j) := by rw [Nat.cast_add,ZMod.natCast_zmod_val,ZMod.natCast_zmod_val];dsimp only [b];abel
+      have hs : a.val+b.val=n := by
+        have h := congrArg ZMod.val he
+        rw [ZMod.val_natCast_of_lt (by dsimp only [j];omega),ZMod.val_natCast_of_lt hJ] at h
+        exact h
+      have hz : chenExactProduct N a.val=0 := chen_exact_weight_zero (fun h=>hn' ⟨a.val,b.val,h,hpc,hs⟩)
+      rw [hz,Complex.ofReal_zero,zero_mul]
+    · change (chenExactProduct N a.val:ℂ)*(if b.val∈roughChenPrimes x then 1 else 0)=0
+      rw [ite_eq_right hp,mul_zero]
+  · rw [circleSegment,ite_eq_right hseg,zero_mul]
+
+theorem chen_true_exceptional_outer_major {x N Y H n : ℕ} (hn : n∈exceptions Y H) (hJ : n<36*x+6) :
+    chenOuterMajorTarget x N n= -chenTargetMinorError x N n := by
+  have he := chen_full_target_split x N n
+  rw [chen_full_exception_zero hn hJ N] at he
+  linear_combination he
+
+/-- In every target window the remaining major part and the outer divisor sector determine the true exceptional equation up to a power-saving number of targets. -/
+theorem chen_frozen_outer_major_bad_count : ∀ᶠ X : ℕ in atTop,
+    let x := X/2
+    ∀N : ℕ,2*x+2≤N →
+      (((exceptions X X.sqrt).filter fun n=>(x:ℝ)^(1-1/1152:ℝ)≤‖chenOuterMajorTarget x N n‖).card:ℝ)*
+       (x:ℝ)^(1/576:ℝ)≤3*chenTargetMinorConstant*x.sqrt := by
+  classical
+  obtain ⟨V,hV⟩ := eventually_atTop.1 chen_outer_bad_target_count
+  filter_upwards [eventually_ge_atTop (2*(max V 16)+2:ℕ)] with X hX
+  intro x N hN
+  have hxV : max V 16≤x := by dsimp only [x];omega
+  have hx : 16≤x := (le_max_right ..).trans hxV
+  have h₁ : 0<x.sqrt := Nat.sqrt_pos.mpr (by omega)
+  have hH : 4≤x.sqrt := Nat.le_sqrt.mpr (by omega)
+  have hroot := Nat.sqrt_le X
+  have hrootx := Nat.lt_succ_sqrt' x
+  have hXx : X≤2*x+1 := by dsimp only [x];omega
+  have hsize : X.sqrt≤3*x.sqrt := by
+    by_contra! h
+    have hh := Nat.mul_le_mul h h
+    nlinarith only [hh,hroot,hrootx,hXx,hH,Nat.mul_le_mul_right x.sqrt hH]
+  have hxs := Nat.sqrt_le_self x
+  have hJ : X+3*x.sqrt<36*x+6 := by omega
+  let A := (exceptions X X.sqrt).filter fun n=>(x:ℝ)^(1-1/1152:ℝ)≤‖chenOuterMajorTarget x N n‖
+  let S (Y : ℕ) := (Icc Y (Y+x.sqrt)).filter fun n=>(x:ℝ)^(1-1/1152:ℝ)≤‖chenTargetMinorError x N n‖
+  have hc (Y : ℕ) (hY : Y+x.sqrt<36*x+6) : ((S Y).card:ℝ)*(x:ℝ)^(1/576:ℝ)≤chenTargetMinorConstant*x.sqrt :=
+    hV x ((le_max_left ..).trans hxV) Y N hY hN
+  have hcov : A⊆S X∪S (X+x.sqrt)∪S (X+2*x.sqrt) := by
+    intro n hn
+    obtain ⟨he,hm⟩ := mem_filter.mp hn
+    have hnI := mem_Icc.mp (mem_filter.mp he).1
+    rw [chen_true_exceptional_outer_major he (by omega),norm_neg] at hm
+    by_cases h₁ : n≤X+x.sqrt
+    · exact mem_union_left _ (mem_union_left _ (mem_filter.mpr ⟨mem_Icc.mpr ⟨hnI.1,h₁⟩,hm⟩))
+    by_cases h₂ : n≤X+2*x.sqrt
+    · exact mem_union_left _ (mem_union_right _ (mem_filter.mpr ⟨mem_Icc.mpr ⟨by omega,by omega⟩,hm⟩))
+    · exact mem_union_right _ (mem_filter.mpr ⟨mem_Icc.mpr ⟨by omega,by omega⟩,hm⟩)
+  have hc₁ := card_union_le (S X) (S (X+x.sqrt))
+  have hc₂ := card_union_le (S X∪S (X+x.sqrt)) (S (X+2*x.sqrt))
+  have hnat := (card_le_card hcov).trans (hc₂.trans (Nat.add_le_add_right hc₁ _))
+  have hreal : (A.card:ℝ)≤(S X).card+(S (X+x.sqrt)).card+((S (X+2*x.sqrt)).card:ℝ) := by exact_mod_cast hnat
+  apply (mul_le_mul_of_nonneg_right hreal (Real.rpow_nonneg (Nat.cast_nonneg _) _)).trans
+  linarith only [hc X (by omega),hc (X+x.sqrt) (by omega),hc (X+2*x.sqrt) (by omega)]
+
+open private short_convolution_energy target_dft cycle_parseval from Conjectures.Goldbach.ChenShortTargetWindow
+
+noncomputable def chenMaskOnCircle {J : ℕ} [NeZero J] (E : Finset (ZMod J)) (u : ZMod J) : ℂ := if u∈E then 1 else 0
+
+def chenOverlappingBins {J : ℕ} [NeZero J] (B : ℕ) (a b : ZMod J) : Prop :=
+  ∃u<B,∃v<B,a+(u:ZMod J)=b+(v:ZMod J)
+
+private theorem chen_bin_symm {J B : ℕ} [NeZero J] (a b : ZMod J) :
+    chenOverlappingBins B a b → chenOverlappingBins B b a := by
+  rintro ⟨u,hu,v,hv,hh⟩;exact ⟨v,hv,u,hu,hh.symm⟩
+
+private theorem chen_disjoint_peak_cover {J B : ℕ} [NeZero J] (hB : 0<B) (K : Finset (ZMod J)) :
+    ∃ C⊆K,(∀a∈C,∀b∈C,a≠b → ¬chenOverlappingBins B a b) ∧ ∀k∈K,∃a∈C,chenOverlappingBins B k a := by
+  classical
+  let P (C : Finset (ZMod J)) := ∀a∈C,∀b∈C,a≠b → ¬chenOverlappingBins B a b
+  let F := K.powerset.filter P
+  have hF : F.Nonempty := ⟨∅,mem_filter.mpr ⟨mem_powerset.mpr (empty_subset K),by simp [P]⟩⟩
+  obtain ⟨C,hC,hmax⟩ := exists_max_image F card hF
+  obtain ⟨hsub,hsep⟩ := mem_filter.mp hC
+  have hCK := mem_powerset.mp hsub
+  refine ⟨C,hCK,hsep,?_⟩
+  intro k hk
+  by_contra! hn
+  have hkC : k∉C := fun h=>hn k h ⟨0,hB,0,hB,rfl⟩
+  have hnew : insert k C∈F := by
+    apply mem_filter.mpr
+    refine ⟨mem_powerset.mpr (insert_subset hk hCK),?_⟩
+    intro a ha b hb hab
+    rcases mem_insert.mp ha with hak|ha
+    · subst a
+      rcases mem_insert.mp hb with hbk|hb
+      · exact (hab hbk.symm).elim
+      · exact hn b hb
+    · rcases mem_insert.mp hb with hbk|hb
+      · subst b
+        exact fun h=>hn a ha (chen_bin_symm a _ h)
+      · exact hsep a ha b hb hab
+  have h := hmax _ hnew
+  rw [card_insert_of_notMem hkC] at h;omega
+
+private theorem chen_disjoint_band_size {J B : ℕ} [NeZero J] (hB : B≤J) (C : Finset (ZMod J))
+    (hs : ∀a∈C,∀b∈C,a≠b → ¬chenOverlappingBins B a b) (k : ZMod J) :
+    ((range B).filter (fun r : ℕ=>k-(r:ZMod J)∈C)).card≤1 := by
+  classical
+  apply card_le_one.mpr
+  intro i hi j hj
+  obtain ⟨hi,hc⟩ := mem_filter.mp hi
+  obtain ⟨hj,hd⟩ := mem_filter.mp hj
+  have hi' := mem_range.mp hi
+  have hj' := mem_range.mp hj
+  have he : k-(i:ZMod J)=k-(j:ZMod J) := by
+    by_contra! h
+    exact hs _ hc _ hd h ⟨i,hi',j,hj',by abel⟩
+  have hh : (i:ZMod J)=(j:ZMod J) := sub_right_inj.mp he
+  simpa only [ZMod.val_natCast_of_lt (hi'.trans_le hB),ZMod.val_natCast_of_lt (hj'.trans_le hB)] using congrArg ZMod.val hh
+
+private theorem chen_mask_sampling_bound {J B Y H : ℕ} [NeZero J] (hB : 0<B) (hBJ : B≤J) (hwidth : 16*H*B≤J) (hY : Y+H<J)
+    (C E : Finset (ZMod J)) (hsep : ∀a∈C,∀b∈C,a≠b → ¬chenOverlappingBins B a b)
+    (hE : E⊆(Icc Y (Y+H)).image (fun n : ℕ=>(n:ZMod J))) :
+    (∑k∈C,‖ZMod.dft (chenMaskOnCircle E) k‖^2)*(B:ℝ)≤4*(J:ℝ)*E.card := by
+  classical
+  let U := chenMaskOnCircle E
+  let g := freqPart C U
+  let f := ZMod.dft.symm (fun k : ZMod J=>if k∈C then (1:ℂ) else 0)
+  let A := ∑u : ZMod J,‖g u‖^2
+  have hA : 0≤A := sum_nonneg (fun _ _=>sq_nonneg _)
+  have hq : (0:ℝ)<J := by exact_mod_cast NeZero.pos J
+  have hB' : (0:ℝ)<B := by exact_mod_cast hB
+  have hfg : ZMod.dft f=(fun k : ZMod J=>if k∈C then (1:ℂ) else 0) := ZMod.dft.apply_symm_apply _
+  have hg : ZMod.dft g=(fun k : ZMod J=>if k∈C then ZMod.dft U k else 0) := ZMod.dft.apply_symm_apply _
+  have hband (k : ZMod J) : (∑r∈range B,‖ZMod.dft f (k-(r:ZMod J))‖^2)≤1 := by
+    rw [hfg]
+    have hr (r : ℕ) (_ : r∈range B) : ‖if k-(r:ZMod J)∈C then (1:ℂ) else 0‖^2=(if k-(r:ZMod J)∈C then (1:ℝ) else 0) := by split <;> norm_num
+    rw [sum_congr rfl hr,←sum_filter,sum_const,nsmul_eq_mul,mul_one]
+    exact_mod_cast chen_disjoint_band_size hBJ C hsep k
+  have hfixed : targetConvolution f g=g := by
+    apply ZMod.dft.injective;funext k;rw [target_dft,hfg,hg];by_cases h : k∈C <;> simp [h]
+  have hlocal := short_convolution_energy hwidth hY f g 1 (by norm_num) hband
+  rw [hfixed] at hlocal
+  have hinj : Set.InjOn (fun n : ℕ=>(n:ZMod J)) (Icc Y (Y+H)) := by
+    intro a ha b hb hh
+    simpa only [ZMod.val_natCast_of_lt ((mem_Icc.mp ha).2.trans_lt hY),ZMod.val_natCast_of_lt ((mem_Icc.mp hb).2.trans_lt hY)] using congrArg ZMod.val hh
+  have hsub : (∑n∈E,‖g n‖^2)≤∑n∈Icc Y (Y+H),‖g (n:ZMod J)‖^2 := by
+    rw [←sum_image (f:=fun u : ZMod J=>‖g u‖^2) hinj]
+    exact sum_le_sum_of_subset_of_nonneg hE (fun _ _ _=>sq_nonneg _)
+  have hcross := Conjectures.QuadraticPrimes.LeventFiniteDftParseval J g U
+  have hself := Conjectures.QuadraticPrimes.LeventFiniteDftParseval J g g
+  have hpt (k : ZMod J) : ZMod.dft g k*star (ZMod.dft U k)=ZMod.dft g k*star (ZMod.dft g k) := by
+    rw [hg];by_cases h : k∈C <;> simp [h]
+  rw [sum_congr rfl (fun k _=>hpt k),hself] at hcross
+  have hz := mul_left_cancel₀ (by exact_mod_cast (NeZero.ne J) : (J:ℂ)≠0) hcross
+  have hstar (k : ZMod J) : g k*star (U k)=(if k∈E then g k else 0) := by by_cases hh : k∈E <;> simp [U,chenMaskOnCircle,hh]
+  simp_rw [hstar,RCLike.star_def,Complex.mul_conj'] at hz
+  rw [←sum_filter,filter_mem_eq_inter,univ_inter] at hz
+  have hsum : A≤∑u∈E,‖g u‖ := by
+    have heq : (A:ℂ)=∑u∈E,g u := by dsimp only [A];push_cast;exact hz
+    have h := congrArg norm heq
+    rw [Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hA] at h
+    exact h.le.trans (norm_sum_le ..)
+  have hc := (pow_le_pow_left₀ hA hsum 2).trans sq_sum_le_card_mul_sum_sq
+  have hAB : A*(B:ℝ)≤4*E.card := by
+    by_cases hp : A=0
+    · simp [hp]
+    have hAB₀ := mul_pos (lt_of_le_of_ne hA (Ne.symm hp)) hB'
+    apply le_of_mul_le_mul_right (a:=A*(B:ℝ)) _ hAB₀
+    calc (A*B)*(A*B)=A^2*(B:ℝ)^2 := by ring
+         _≤((E.card:ℝ)*(∑u∈E,‖g u‖^2))*(B:ℝ)^2 := mul_le_mul_of_nonneg_right hc (sq_nonneg _)
+         _≤(E.card:ℝ)*((∑n∈Icc Y (Y+H),‖g (n:ZMod J)‖^2)*(B:ℝ)^2) := by rw [mul_assoc];gcongr
+         _≤(E.card:ℝ)*(4*1*B*A) := mul_le_mul_of_nonneg_left hlocal (Nat.cast_nonneg _)
+         _=_ := by ring
+  have ht := cycle_parseval J g
+  rw [hg] at ht
+  have hc' (k : ZMod J) (_ : k∈univ) : ‖if k∈C then ZMod.dft U k else 0‖^2=(if k∈C then ‖ZMod.dft U k‖^2 else 0) := by split <;> simp
+  rw [sum_congr rfl hc',←sum_filter,filter_mem_eq_inter,univ_inter] at ht
+  rw [ht,mul_assoc];exact (mul_le_mul_of_nonneg_left hAB hq.le).trans_eq (by ring)
+
+/-- The peaks of an arbitrary target mask of cardinality m are covered by O(H L²/m) padded bins. -/
+theorem chen_large_mask_bins {J B Y H : ℕ} [NeZero J] (hB : 0<B) (hBJ : B≤J) (hwidth : 16*H*B≤J)
+    (hupper : J≤128*H*B) (hY : Y+H<J) (E : Finset (ZMod J)) (hE₀ : 0<E.card)
+    (hE : E⊆(Icc Y (Y+H)).image (fun n : ℕ=>(n:ZMod J))) (L : ℝ) (hL : 0<L) :
+    ∃ C : Finset (ZMod J), (C.card:ℝ)*E.card≤512*(H:ℝ)*L^2 ∧
+      (∀k : ZMod J,(E.card:ℝ)≤L*‖ZMod.dft (chenMaskOnCircle E) k‖ → ∃a∈C,chenOverlappingBins B k a) := by
+  classical
+  let K := univ.filter fun k : ZMod J=>(E.card:ℝ)≤L*‖ZMod.dft (chenMaskOnCircle E) k‖
+  obtain ⟨C,hCK,hsep,hcover⟩ := chen_disjoint_peak_cover hB K
+  refine ⟨C,?_,fun k hk=>hcover k (mem_filter.mpr ⟨mem_univ _,hk⟩)⟩
+  have hs := chen_mask_sampling_bound hB hBJ hwidth hY C E hsep hE
+  have hpt (k : ZMod J) (hk : k∈C) : (E.card:ℝ)^2≤L^2*‖ZMod.dft (chenMaskOnCircle E) k‖^2 := by
+    rw [←mul_pow];exact pow_le_pow_left₀ (Nat.cast_nonneg _) (mem_filter.mp (hCK hk)).2 2
+  have hsum := sum_le_sum hpt
+  rw [sum_const,nsmul_eq_mul,←mul_sum] at hsum
+  have hJ : (J:ℝ)≤128*(H:ℝ)*B := by exact_mod_cast hupper
+  have hE' : (0:ℝ)<E.card := by exact_mod_cast hE₀
+  have hB' : (0:ℝ)<B := by exact_mod_cast hB
+  apply le_of_mul_le_mul_right (a:=(E.card:ℝ)*(B:ℝ)) _ (mul_pos hE' hB')
+  calc ((C.card:ℝ)*E.card)*(E.card*B)=(C.card:ℝ)*(E.card:ℝ)^2*B := by ring
+       _≤L^2*((∑k∈C,‖ZMod.dft (chenMaskOnCircle E) k‖^2)*B) := by rw [←mul_assoc];exact mul_le_mul_of_nonneg_right hsum hB'.le
+       _≤L^2*(4*(J:ℝ)*E.card) := mul_le_mul_of_nonneg_left hs (sq_nonneg _)
+       _≤512*(H:ℝ)*L^2*(E.card*B) := by linarith only [mul_le_mul_of_nonneg_right hJ (show 0≤4*L^2*(E.card:ℝ) by positivity)]
+
+open private dyadicCycle dyadicClasses dyadicClasses_card dyadicCycle_exact dyadic_sixth_exact from Conjectures.Goldbach.ChenShortTargetWindow
+
+noncomputable def chenCoveredMaskModes {J : ℕ} [NeZero J] (B : ℕ) (C : Finset (ZMod J)) : Finset (ZMod J) :=
+  univ.filter fun k=>∃a∈C,chenOverlappingBins B k a
+
+private theorem chen_mask_fourier_height {J : ℕ} [NeZero J] (E : Finset (ZMod J)) (k : ZMod J) :
+    ‖ZMod.dft (chenMaskOnCircle E) k‖≤E.card := by
+  classical
+  rw [ZMod.dft_apply]
+  apply (norm_sum_le ..).trans
+  simp [chenMaskOnCircle,smul_eq_mul,norm_mul,ZMod.stdAddChar_apply,apply_ite]
+
+/-- In a masked convolution, the cost of deleting every unselected Fourier bin is at most
+the mask threshold times the global Fourier energy of the actual summand. -/
+theorem chen_masked_mixed_tail {J B : ℕ} [NeZero J] (E C S : Finset (ZMod J)) (L : ℝ) (hL : 0<L)
+    (hC : ∀k : ZMod J,(E.card:ℝ)≤L*‖ZMod.dft (chenMaskOnCircle E) k‖ → ∃a∈C,chenOverlappingBins B k a)
+    (f h : ZMod J→ℂ) :
+    (J:ℝ)*‖∑u∈E,freqPart S (targetConvolution f h) u‖≤
+      (E.card:ℝ)*(∑k∈S∩chenCoveredMaskModes B C,‖ZMod.dft f k‖*‖ZMod.dft h k‖) +
+      ((E.card:ℝ)/L)*(∑k,‖ZMod.dft f k‖*‖ZMod.dft h k‖) := by
+  classical
+  let P := S∩chenCoveredMaskModes B C
+  let U := chenMaskOnCircle E
+  let g := freqPart S (targetConvolution f h)
+  let A (k : ZMod J) := ‖ZMod.dft f k‖*‖ZMod.dft h k‖
+  have hDF : ZMod.dft g = (fun k : ZMod J=>if k∈S then ZMod.dft (targetConvolution f h) k else 0) := ZMod.dft.apply_symm_apply _
+  have hmask (k : ZMod J) : g k*star (U k)=(if k∈E then g k else 0) := by by_cases h : k∈E <;> simp [U,chenMaskOnCircle,h]
+  have ht := Conjectures.QuadraticPrimes.LeventFiniteDftParseval J g U
+  simp_rw [hmask] at ht
+  rw [←sum_filter,filter_mem_eq_inter,univ_inter] at ht
+  have hpt (k : ZMod J) (_ : k∈univ) :
+      ‖ZMod.dft g k*star (ZMod.dft U k)‖≤(if k∈P then (E.card:ℝ)*A k else 0)+((E.card:ℝ)/L)*A k := by
+    rw [norm_mul,norm_star,hDF]
+    dsimp only
+    by_cases hs : k∈S
+    · rw [if_pos hs,target_dft,norm_mul]
+      change A k*‖ZMod.dft U k‖≤_
+      by_cases hp : k∈P
+      · rw [if_pos hp]
+        exact (mul_le_mul_of_nonneg_left (chen_mask_fourier_height E k) (mul_nonneg (norm_nonneg _) (norm_nonneg _))).trans
+          (by rw [mul_comm];exact le_add_of_nonneg_right (mul_nonneg (div_nonneg (Nat.cast_nonneg _) hL.le) (mul_nonneg (norm_nonneg _) (norm_nonneg _))))
+      · have hdis : ¬∃a∈C,chenOverlappingBins B k a := fun h=>hp (mem_inter.mpr ⟨hs,mem_filter.mpr ⟨mem_univ _,h⟩⟩)
+        have hsmall : ‖ZMod.dft U k‖≤(E.card:ℝ)/L := (le_div_iff₀ hL).mpr (by rw [mul_comm];exact (lt_of_not_ge (fun h=>hdis (hC k h))).le)
+        rw [if_neg hp,zero_add,mul_comm]
+        exact mul_le_mul_of_nonneg_right hsmall (mul_nonneg (norm_nonneg _) (norm_nonneg _))
+    · rw [if_neg hs,norm_zero,zero_mul,if_neg (fun h=>hs (mem_inter.mp h).1),zero_add]
+      exact mul_nonneg (div_nonneg (Nat.cast_nonneg _) hL.le) (mul_nonneg (norm_nonneg _) (norm_nonneg _))
+  have hh := (norm_sum_le univ (fun k=>ZMod.dft g k*star (ZMod.dft U k))).trans (sum_le_sum hpt)
+  rw [ht,norm_mul,Complex.norm_natCast,sum_add_distrib,←sum_filter,filter_mem_eq_inter,univ_inter,←mul_sum,←mul_sum] at hh
+  dsimp only [A] at hh
+  exact hh
+
+theorem chen_masked_square_tail {J B : ℕ} [NeZero J] (E C S : Finset (ZMod J)) (L : ℝ) (hL : 0<L)
+    (hC : ∀k : ZMod J,(E.card:ℝ)≤L*‖ZMod.dft (chenMaskOnCircle E) k‖ → ∃a∈C,chenOverlappingBins B k a)
+    (f : ZMod J→ℂ) :
+    (J:ℝ)*‖∑u∈E,freqPart S (targetConvolution f f) u‖≤
+      (E.card:ℝ)*(∑k∈S∩chenCoveredMaskModes B C,‖ZMod.dft f k‖^2) +
+      ((E.card:ℝ)/L)*((J:ℝ)*∑k,‖f k‖^2) := by
+  have h := chen_masked_mixed_tail E C S L hL hC f f
+  simp_rw [←sq] at h
+  rw [cycle_parseval] at h
+  exact h
+
+/-- The signed DFT expression for testing a retained frequency set against the indicator of E. -/
+noncomputable def chenMaskPairing {J : ℕ} [NeZero J] (E S : Finset (ZMod J)) (f h : ZMod J→ℂ) : ℂ :=
+  ∑k∈S,ZMod.dft f k*ZMod.dft h k*star (ZMod.dft (chenMaskOnCircle E) k)
+
+theorem chen_mask_pairing_eq {J : ℕ} [NeZero J] (E S : Finset (ZMod J)) (f h : ZMod J→ℂ) :
+    chenMaskPairing E S f h=(J:ℂ)*∑u∈E,freqPart S (targetConvolution f h) u := by
+  classical
+  let g := freqPart S (targetConvolution f h)
+  let U := chenMaskOnCircle E
+  have hDF : ZMod.dft g = (fun k : ZMod J=>if k∈S then ZMod.dft (targetConvolution f h) k else 0) := ZMod.dft.apply_symm_apply _
+  have hmask (k : ZMod J) : g k*star (U k)=(if k∈E then g k else 0) := by by_cases h : k∈E <;> simp [U,chenMaskOnCircle,h]
+  have ht := Conjectures.QuadraticPrimes.LeventFiniteDftParseval J g U
+  simp_rw [hmask] at ht
+  rw [←sum_filter,filter_mem_eq_inter,univ_inter,hDF] at ht
+  simp only [target_dft,ite_mul,zero_mul,←sum_filter,filter_mem_eq_inter,univ_inter] at ht
+  exact ht
+
+/-- One retains the sign of a large negative mixed correlation on the selected high bins. -/
+theorem chen_masked_negative_modes {J B : ℕ} [NeZero J] (E C S : Finset (ZMod J)) (L : ℝ) (hL : 0<L)
+    (hC : ∀k : ZMod J,(E.card:ℝ)≤L*‖ZMod.dft (chenMaskOnCircle E) k‖ → ∃a∈C,chenOverlappingBins B k a)
+    (f h : ZMod J→ℂ) :
+    (chenMaskPairing E (S∩chenCoveredMaskModes B C) f h).re≤
+      (chenMaskPairing E S f h).re+((E.card:ℝ)/L)*∑k,‖ZMod.dft f k‖*‖ZMod.dft h k‖ := by
+  classical
+  let T := S∩chenCoveredMaskModes B C
+  let V := S \ T
+  have hsplit : chenMaskPairing E V f h+chenMaskPairing E T f h=chenMaskPairing E S f h :=
+    sum_sdiff (show T⊆S from inter_subset_left)
+  have he := chen_masked_mixed_tail E C V L hL hC f h
+  have hdis : V∩chenCoveredMaskModes B C=∅ := by
+    apply eq_empty_iff_forall_notMem.mpr
+    intro k hk
+    obtain ⟨hv,hk⟩ := mem_inter.mp hk
+    exact (mem_sdiff.mp hv).2 (mem_inter.mpr ⟨(mem_sdiff.mp hv).1,hk⟩)
+  rw [hdis,sum_empty,mul_zero,zero_add] at he
+  have hn : ‖chenMaskPairing E V f h‖≤((E.card:ℝ)/L)*∑k,‖ZMod.dft f k‖*‖ZMod.dft h k‖ := by
+    rwa [chen_mask_pairing_eq,norm_mul,Complex.norm_natCast]
+  have hreal := congrArg Complex.re hsplit
+  rw [Complex.add_re] at hreal
+  linarith only [hreal,hn,neg_le_abs (chenMaskPairing E V f h).re,(Complex.abs_re_le_norm (chenMaskPairing E V f h))]
+
+/-- Every nonempty frozen exceptional mask forces off-sixth Fourier energy of the true Chen indicator
+inside at most 512 H L² / |E| mask-selected bins. -/
+theorem chen_exceptional_mask_forces_chen_bins {J B X H d : ℕ} [NeZero J] (h6 : 6∣J) (hd : 2*d<J)
+    (hB : 0<B) (hBJ : B≤J) (hwidth : 16*H*B≤J) (hupper : J≤128*H*B) (hX : X+H<J)
+    (E : Finset ℕ) (hE : E⊆exceptions X H) (he : 0<E.card) (L : ℝ) (hL : 0<L) (hcut : (J:ℝ)≤3*L*(roughChenPrimes d).card) :
+    let keep := univ.image (fun b : ZMod 6=>((J/6*b.val:ℕ):ZMod J))
+    let f := dyadicCycle J d
+    ∃ C : Finset (ZMod J),(C.card:ℝ)*E.card≤512*(H:ℝ)*L^2 ∧
+      3*((roughChenPrimes d).card:ℝ)^2≤(∑k∈keepᶜ∩chenCoveredMaskModes B C,‖ZMod.dft f k‖^2) ∧
+      (chenMaskPairing (E.image fun n : ℕ=>(n:ZMod J)) (keepᶜ∩chenCoveredMaskModes B C) f f).re≤
+        -(3*(E.card:ℝ)*((roughChenPrimes d).card:ℝ)^2) := by
+  classical
+  intro keep f
+  let W := E.image (fun n : ℕ=>(n:ZMod J))
+  let D := (roughChenPrimes d).card
+  have hmem (n : ℕ) (hn : n∈E) : n∈Icc X (X+H) := (mem_filter.mp (hE hn)).1
+  have hinj : Set.InjOn (fun n : ℕ=>(n:ZMod J)) E := by
+    intro a ha b hb hh
+    simpa only [ZMod.val_natCast_of_lt ((mem_Icc.mp (hmem a ha)).2.trans_lt hX),ZMod.val_natCast_of_lt ((mem_Icc.mp (hmem b hb)).2.trans_lt hX)] using congrArg ZMod.val hh
+  have hcard : W.card=E.card := card_image_iff.mpr hinj
+  have hsub : W⊆(Icc X (X+H)).image (fun n : ℕ=>(n:ZMod J)) := image_subset_image (fun n hn=>hmem n hn)
+  obtain ⟨C,hsize,hcover⟩ := chen_large_mask_bins hB hBJ hwidth hupper hX W (hcard ▸ he) hsub L hL
+  refine ⟨C,by rwa [hcard] at hsize,?_⟩
+  have ht := chen_masked_square_tail W C keepᶜ L hL hcover f
+  let T := targetConvolution f f
+  have hon (u : ZMod J) (hu : u∈W) : freqPart keepᶜ T u= -(6*(D:ℂ)^2/(J:ℂ)) := by
+    obtain ⟨n,hn,rfl⟩ := mem_image.mp hu
+    obtain ⟨hnI,hn6,hbad⟩ := mem_filter.mp (hE hn)
+    have hp : (dyadicChenPairs d n)=∅ := by
+      apply eq_empty_iff_forall_notMem.mpr
+      intro p hp
+      obtain ⟨hp,hs⟩ := mem_filter.mp hp
+      obtain ⟨ha,hb⟩ := mem_product.mp hp
+      exact hbad ⟨p.1,p.2,(mem_roughChenPrimes.mp ha).2.2.1,(mem_roughChenPrimes.mp hb).2.2.1,hs⟩
+    have hx := dyadicCycle_exact hd ((mem_Icc.mp hnI).2.trans_lt hX)
+    change T (n:ZMod J)=_ at hx
+    rw [hp,card_empty,Nat.cast_zero] at hx
+    have hmain := dyadic_sixth_exact h6 (by omega : d<J) hn6
+    have hsplit := congrFun (freqPart_add_compl keep T) (n:ZMod J)
+    change freqPart keep T (n:ZMod J)+freqPart keepᶜ T (n:ZMod J)=T (n:ZMod J) at hsplit
+    change freqPart keep T (n:ZMod J)=6*(D:ℂ)^2/(J:ℂ) at hmain
+    rw [hmain,hx] at hsplit
+    linear_combination hsplit
+  have henergy : (∑u,‖f u‖^2)=(D:ℝ) := by
+    change (∑u : ZMod J,‖if u∈dyadicClasses J d then (1:ℂ) else 0‖^2)=_
+    have hpt (u : ZMod J) (_ : u∈univ) : ‖if u∈dyadicClasses J d then (1:ℂ) else 0‖^2=(if u∈dyadicClasses J d then (1:ℝ) else 0) := by split <;> norm_num
+    rw [sum_congr rfl hpt,sum_boole,filter_mem_eq_inter,univ_inter,dyadicClasses_card (by omega : d<J)]
+  have hJ : (0:ℝ)<J := by exact_mod_cast NeZero.pos J
+  have ha : (J:ℝ)*‖∑u∈W,freqPart keepᶜ T u‖=(W.card:ℝ)*(6*(D:ℝ)^2) := by
+    rw [sum_congr rfl hon,sum_const,nsmul_eq_mul,norm_mul,Complex.norm_natCast,norm_neg,norm_div,norm_mul,norm_pow,Complex.norm_natCast,Complex.norm_natCast]
+    norm_num
+    field_simp
+  change (J:ℝ)*‖∑u∈W,freqPart keepᶜ T u‖≤_ at ht
+  rw [ha,henergy] at ht
+  have hpos : (0:ℝ)<W.card := by exact_mod_cast (hcard ▸ he : 0<W.card)
+  have ht' : 6*(D:ℝ)^2≤(∑k∈keepᶜ∩chenCoveredMaskModes B C,‖ZMod.dft f k‖^2)+(J:ℝ)*(D:ℝ)/L := by
+    apply le_of_mul_le_mul_left (a:=(W.card:ℝ)) _ hpos
+    apply ht.trans_eq
+    ring
+  have htail : (J:ℝ)*(D:ℝ)/L≤3*(D:ℝ)^2 := (div_le_iff₀ hL).mpr (by
+    change (J:ℝ)≤3*L*D at hcut
+    linarith only [mul_le_mul_of_nonneg_right hcut (Nat.cast_nonneg D (α:=ℝ))])
+  refine ⟨?_,?_⟩
+  · change 3*(D:ℝ)^2≤_
+    linarith only [ht',htail]
+  · have hsum : chenMaskPairing W keepᶜ f f= -((6*(W.card:ℝ)*(D:ℝ)^2:ℝ):ℂ) := by
+      rw [chen_mask_pairing_eq,sum_congr rfl hon,sum_const,nsmul_eq_mul]
+      push_cast
+      field_simp [show (J:ℂ)≠0 from NeZero.ne _]
+    have hneg := chen_masked_negative_modes W C keepᶜ L hL hcover f f
+    simp_rw [←sq] at hneg
+    rw [cycle_parseval,henergy,hsum,Complex.neg_re,Complex.ofReal_re] at hneg
+    change (chenMaskPairing W (keepᶜ∩chenCoveredMaskModes B C) f f).re≤ -(3*(E.card:ℝ)*(D:ℝ)^2)
+    rw [←hcard]
+    have ht' := mul_le_mul_of_nonneg_left htail (Nat.cast_nonneg W.card (α:=ℝ))
+    linarith only [hneg,(show (W.card:ℝ)/L*((J:ℝ)*(D:ℝ))=(W.card:ℝ)*((J:ℝ)*(D:ℝ)/L) by ring),ht']
+
+open private short_shape rational_frequency residueMass dyadic_rational_mass dyadicClasses_spec from Conjectures.Goldbach.ChenShortTargetWindow
+
+private theorem chen_exact_rough_second {m z : ℕ} (hm : 1 < m) (hshape : m.primeFactorsList.length≤2) (hz : 0<z)
+    (hr : ∀a∈m.primeFactors,z ≤ a) : (Real.log (z:ℝ))^2≤chenExactSecond m := by
+  have hfactor {a : ℕ} (ha : a.Prime) (hd : a∣m) : Real.log (z:ℝ)≤Real.log (a:ℝ) :=
+    Real.log_le_log (by exact_mod_cast hz) (by exact_mod_cast hr a (Nat.mem_primeFactors.mpr ⟨ha,hd,by omega⟩))
+  have hpr {a : ℕ} (ha : a.Prime) : chenExactPrime a=Real.log (a:ℝ) := by simp [chenExactPrime,ha]
+  rw [chen_exact_second_apply]
+  rcases short_shape hm hshape with hp|⟨a,b,ha,hb,he⟩
+  · rw [hpr hp,←sq]
+    exact (pow_le_pow_left₀ (Real.log_natCast_nonneg _) (hfactor hp (dvd_refl _)) 2).trans
+      (le_add_of_nonneg_right (sum_nonneg (fun d _=>mul_nonneg (chen_exact_prime_le d).1 (chen_exact_prime_le _).1)))
+  · have hd : a∈m.divisors := Nat.mem_divisors.mpr ⟨he ▸ dvd_mul_right a b,by omega⟩
+    have hq : m/a=b := by rw [←he,Nat.mul_div_right _ ha.pos]
+    have hone := single_le_sum (f:=fun d=>chenExactPrime d*chenExactPrime (m/d))
+      (fun d _=>mul_nonneg (chen_exact_prime_le d).1 (chen_exact_prime_le _).1) hd
+    rw [hq,hpr ha,hpr hb] at hone
+    rw [sq]
+    exact ((mul_le_mul (hfactor ha (he ▸ dvd_mul_right a b)) (hfactor hb (he ▸ dvd_mul_left b a))
+      (Real.log_natCast_nonneg _) (Real.log_natCast_nonneg _)).trans hone).trans
+      (le_add_of_nonneg_left (mul_nonneg (chen_exact_prime_le m).1 (Real.log_natCast_nonneg _)))
+
+private theorem chen_exact_rough_forward {x p : ℕ} (hx : 4≤x) (hp : p∈roughChenPrimes (2*x-2)) :
+    (1/512:ℝ)≤chenExactProduct (2*x+2) p := by
+  obtain ⟨hpI,_,hc,hr⟩ := mem_roughChenPrimes.mp hp
+  let D := 2*x-2
+  let N := 2*x+2
+  let z := Taske724d7d203de1af512de02c5_z D
+  have hxD : x≤D := by dsimp [D];omega
+  have hpx : x≤p := by have := (mem_Ioc.mp hpI).1;omega
+  have hLD : (0:ℝ)<D := by exact_mod_cast (show 0<D by omega)
+  have hroot := Real.log_le_log (Real.rpow_pos_of_pos hLD (1/8:ℝ))
+    (show (D:ℝ)^(1/8:ℝ)≤(z:ℝ) from Nat.le_ceil _)
+  rw [Real.log_rpow hLD] at hroot
+  have hcut : (0:ℝ)<z := (Real.rpow_pos_of_pos hLD (1/8:ℝ)).trans_le (Nat.le_ceil _)
+  have hsecond := chen_exact_rough_second (m:=p+2) (by omega) hc.2 (by exact_mod_cast hcut : 0<z) hr
+  have hxp : Real.log (x:ℝ)≤Real.log (p:ℝ) := Real.log_le_log (by exact_mod_cast (show 0<x by omega)) (by exact_mod_cast hpx)
+  have hxd : Real.log (x:ℝ)≤Real.log (D:ℝ) := Real.log_le_log (by exact_mod_cast (show 0<x by omega)) (by exact_mod_cast hxD)
+  have hN₀ : 1<N := by dsimp [N];omega
+  have hcmp : (N:ℝ)≤(x:ℝ)^2 := by exact_mod_cast (show N≤x^2 by dsimp [N];nlinarith only [hx,Nat.mul_le_mul_right x hx])
+  have hlog := Real.log_le_log (by exact_mod_cast (show 0<N by omega)) hcmp
+  rw [Real.log_pow] at hlog
+  change Real.log (N:ℝ)≤2*Real.log (x:ℝ) at hlog
+  have hP : Real.log (N:ℝ)≤2*Real.log (p:ℝ) := by linarith only [hlog,hxp]
+  have hZ : Real.log (N:ℝ)≤16*Real.log (z:ℝ) := by linarith only [hlog,hxd,hroot]
+  have hsi := pow_le_pow_left₀ (Real.log_natCast_nonneg N) hZ 2
+  have hnorm := mul_le_mul hP hsi (sq_nonneg _) (mul_nonneg (by norm_num) (Real.log_natCast_nonneg _))
+  change (1/512:ℝ)≤chenExactProduct N p
+  rw [chenExactProduct,show chenExactPrime p=Real.log (p:ℝ) by simp [chenExactPrime,hc.1],le_div_iff₀ (pow_pos (Real.log_pos (by exact_mod_cast hN₀)) 3)]
+  linarith only [hnorm,mul_le_mul_of_nonneg_left hsecond (Real.log_natCast_nonneg p)]
+
+private noncomputable def chenLeftReal {J : ℕ} [NeZero J] (x N : ℕ) (k : ZMod J) : ℝ :=
+  if x≤k.val ∧ k.val<x+x then chenExactProduct N k.val else 0
+
+private theorem chen_left_real_mass {J x : ℕ} [NeZero J] (hx : 4≤x) (hJ : 2*x≤J) :
+    ((roughChenPrimes (2*x-2)).card:ℝ)≤512*residueMass (chenLeftReal (J:=J) x (2*x+2)) (5:ZMod 6) := by
+  classical
+  let P := roughChenPrimes (2*x-2)
+  let w (k : ZMod J) : ℝ := if (k.val:ZMod 6)=5 then chenLeftReal x (2*x+2) k else 0
+  have hnn (k : ZMod J) : 0≤w k := by
+    dsimp only [w,chenLeftReal];split
+    · split
+      · exact div_nonneg (mul_nonneg (chen_exact_prime_le _).1 (chen_exact_second_le _).1) (pow_nonneg (Real.log_natCast_nonneg _) _)
+      · rfl
+    · rfl
+  have hpt (p : ℕ) (hp : p∈P) : (1/512:ℝ)≤w (p:ZMod J) := by
+    obtain ⟨hpI,hm,_,_⟩ := mem_roughChenPrimes.mp hp
+    obtain ⟨hlo,hhi⟩ := mem_Ioc.mp hpI
+    have hpJ : p<J := by omega
+    have h5 : (p:ZMod 6)=5 := by apply ZMod.val_injective 6;rw [ZMod.val_natCast];exact hm
+    dsimp only [w,chenLeftReal]
+    simp only [ZMod.val_natCast_of_lt hpJ,h5,↓reduceIte,ite_eq_left (show x≤p ∧ p<x+x by omega)]
+    exact chen_exact_rough_forward hx hp
+  have hinj : Set.InjOn (fun n : ℕ=>(n:ZMod J)) P := by
+    intro a ha b hb he
+    have h₁ := (mem_Ioc.mp (mem_roughChenPrimes.mp ha).1).2
+    have h₂ := (mem_Ioc.mp (mem_roughChenPrimes.mp hb).1).2
+    simpa only [ZMod.val_natCast_of_lt (show a<J by omega),ZMod.val_natCast_of_lt (show b<J by omega)] using congrArg ZMod.val he
+  have hsum := sum_le_sum hpt
+  rw [sum_const,nsmul_eq_mul,←sum_image (f:=w) hinj] at hsum
+  have h := hsum.trans (sum_le_univ_sum_of_nonneg hnn)
+  change (P.card:ℝ)≤512*∑k,w k
+  linarith only [h]
+
+private theorem chen_mixed_sixth_projection {J : ℕ} [NeZero J] (h6 : 6∣J) (f g : ZMod J → ℂ) (n : ℕ) :
+    let idx := fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J)
+    freqPart (univ.image idx) (targetConvolution f g) (n:ZMod J) =
+      (∑ b : ZMod 6,ZMod.stdAddChar (b*(n:ZMod 6))*(ZMod.dft f (idx b)*ZMod.dft g (idx b)))/(J:ℂ) := by
+  classical
+  intro idx
+  let d := J/6
+  have hj : d*6=J := Nat.div_mul_cancel h6
+  have hd : 0<d := by have := NeZero.pos J; omega
+  have hlt (b : ZMod 6) : d*b.val<J := hj ▸ Nat.mul_lt_mul_of_pos_left b.val_lt hd
+  have hinj : Set.InjOn idx ((univ : Finset (ZMod 6)) : Set (ZMod 6)) := by
+    intro b _ c _ h
+    have he := congrArg ZMod.val h
+    change (((d*b.val:ℕ):ZMod J)).val = (((d*c.val:ℕ):ZMod J)).val at he
+    rw [ZMod.val_natCast_of_lt (hlt b),ZMod.val_natCast_of_lt (hlt c)] at he
+    exact ZMod.val_injective 6 (Nat.eq_of_mul_eq_mul_left hd he)
+  have hchar (b : ZMod 6) : ZMod.stdAddChar (idx b*(n:ZMod J)) = ZMod.stdAddChar (b*(n:ZMod 6)) := by
+    have h₁ : idx b*(n:ZMod J) = (((d:ℤ)*b.val*n:ℤ):ZMod J) := by
+      change ((d*b.val:ℕ):ZMod J)*(n:ZMod J) = _
+      push_cast
+      ring
+    have h₂ : b*(n:ZMod 6) = (((b.val:ℤ)*n:ℤ):ZMod 6) := by push_cast; rw [ZMod.natCast_zmod_val]
+    rw [h₁,h₂,ZMod.stdAddChar_coe,ZMod.stdAddChar_coe]
+    congr 1
+    have he : (d:ℂ)*6=J := by exact_mod_cast hj
+    have hj0 : (J:ℂ) ≠ 0 := NeZero.ne _
+    push_cast
+    field_simp [hj0]
+    rw [←he]; ring
+  let F := targetConvolution f g
+  let A := univ.image idx
+  have hsum : (∑ k : ZMod J, ZMod.stdAddChar (k*(n:ZMod J))*
+        (if k∈A then ZMod.dft F k else 0)) =
+      ∑ b : ZMod 6, ZMod.stdAddChar (b*(n:ZMod 6))*(ZMod.dft f (idx b)*ZMod.dft g (idx b)) := by
+    simp only [mul_ite,mul_zero,←sum_filter,filter_mem_eq_inter,univ_inter]
+    dsimp only [A]
+    rw [sum_image hinj]
+    apply sum_congr rfl
+    intro b _
+    rw [hchar,target_dft]
+  change freqPart A F (n:ZMod J) = _
+  rw [freqPart,ZMod.invDFT_apply]
+  simp only [smul_eq_mul,hsum]
+  rw [div_eq_inv_mul]
+
+/-- The six rational frequencies of the actual nonsymmetric Chen convolution have the same
+positive value at every admissible target. -/
+noncomputable def chenMixedSixth (x N : ℕ) : ℝ :=
+  6*(roughChenPrimes x).card*residueMass (chenLeftReal (J:=36*x+6) x N) (5:ZMod 6)/(36*(x:ℝ)+6)
+
+private theorem chen_true_mixed_sixth {x N n : ℕ} (hn : n%6=4) :
+    let J := 36*x+6
+    let keep := univ.image (fun b : ZMod 6=>((J/6*b.val:ℕ):ZMod J))
+    let F := targetConvolution (circleSegment (J:=J) x x (fun p=>(chenExactProduct N p:ℂ))) (chenDyadicPartner x J)
+    freqPart keep F (n:ZMod J)=(chenMixedSixth x N:ℂ) := by
+  classical
+  intro J keep F
+  let l := chenLeftReal (J:=J) x N
+  let r (k : ZMod J) : ℝ := if k∈dyadicClasses J x then 1 else 0
+  let f := circleSegment (J:=J) x x (fun p=>(chenExactProduct N p:ℂ))
+  let g := chenDyadicPartner x J
+  let A (a : ZMod 6) : ℂ := residueMass l a
+  let B (a : ZMod 6) : ℂ := residueMass r a
+  have hJ : x<J := by dsimp [J];omega
+  have h6 : 6∣J := ⟨6*x+1,by dsimp only [J];ring⟩
+  have hl : (fun k=>(l k:ℂ))=f := by
+    funext k;dsimp only [f,l,chenLeftReal,circleSegment];split <;> rfl
+  have hr : (fun k=>(r k:ℂ))=g := by
+    funext k
+    by_cases hk : k∈dyadicClasses J x
+    · simp [r,g,chenDyadicPartner,hk,(dyadicClasses_spec hJ k).mp hk]
+    · have hh : k.val∉roughChenPrimes x := fun h=>hk ((dyadicClasses_spec hJ k).mpr h)
+      simp [r,g,chenDyadicPartner,hk,hh]
+  have hA (b : ZMod 6) : ZMod.dft f ((J/6*b.val:ℕ):ZMod J)=ZMod.dft A b := by rw [←hl];exact rational_frequency h6 l b
+  have hB (b : ZMod 6) : ZMod.dft g ((J/6*b.val:ℕ):ZMod J)=ZMod.dft B b := by rw [←hr];exact rational_frequency h6 r b
+  have hB₀ (a : ZMod 6) : B a=if a=5 then ((roughChenPrimes x).card:ℂ) else 0 := by
+    dsimp only [B,r];rw [dyadic_rational_mass hJ];split <;> norm_num
+  have hval : (n:ZMod 6)=4 := by apply ZMod.val_injective 6;rw [ZMod.val_natCast];exact hn
+  have hc : targetConvolution B A (n:ZMod 6)=((roughChenPrimes x).card:ℂ)*A 5 := by
+    rw [hval,targetConvolution,sum_eq_single (5:ZMod 6)]
+    · rw [show (4:ZMod 6)-5=5 by decide,hB₀];simp
+    · intro b _ hb;rw [hB₀,if_neg hb,zero_mul]
+    · simp
+  have hfg : targetConvolution A B=targetConvolution B A := by apply ZMod.dft.injective;funext k;rw [target_dft,target_dft,mul_comm]
+  have hi := congrFun (ZMod.dft.symm_apply_apply (targetConvolution A B)) (n:ZMod 6)
+  rw [ZMod.invDFT_apply] at hi
+  simp only [smul_eq_mul,target_dft] at hi
+  rw [hfg,hc] at hi
+  change freqPart keep (targetConvolution f g) (n:ZMod J)=_
+  rw [chen_mixed_sixth_projection h6 f g n]
+  simp_rw [hA,hB]
+  change _=(chenMixedSixth x N:ℂ)
+  dsimp only [chenMixedSixth]
+  push_cast
+  dsimp only [A,l] at hi
+  dsimp only [J]
+  push_cast
+  linear_combination (6:ℂ)/(36*(x:ℂ)+6)*hi
+
+private theorem chen_mixed_sixth_floor : ∃c : ℝ,0<c ∧ ∀ᶠ x : ℕ in atTop,
+    c*(x:ℝ)≤chenMixedSixth x (2*x+2)*(Real.log (x:ℝ))^4 := by
+  obtain ⟨a,ha,hc⟩ := chen_forward_dyadic_count
+  obtain ⟨T,hT⟩ := eventually_atTop.mp hc
+  refine ⟨a^2/20000,by positivity,?_⟩
+  filter_upwards [eventually_ge_atTop (max 10 T)] with x hx
+  let D := 2*x-2
+  let N := 2*x+2
+  let A := residueMass (chenLeftReal (J:=36*x+6) x N) (5:ZMod 6)
+  let P := (roughChenPrimes x).card
+  let L := Real.log (x:ℝ)
+  have hx' : 10≤x := (le_max_left ..).trans hx
+  have hr : (0:ℝ)<x := by exact_mod_cast (show 0<x by omega)
+  have hxD : x≤D := by dsimp [D];omega
+  have hD : (0:ℝ)<D := by exact_mod_cast (show 0<D by omega)
+  have hD₂ : (D:ℝ)≤(x:ℝ)^2 := by exact_mod_cast (show D≤x^2 by apply (Nat.sub_le ..).trans;nlinarith only [hx',Nat.mul_le_mul_right x hx'])
+  have hlog := Real.log_le_log hD hD₂
+  rw [Real.log_pow] at hlog
+  change Real.log (D:ℝ)≤2*L at hlog
+  have hs := pow_le_pow_left₀ (Real.log_natCast_nonneg D) hlog 2
+  have hmass := chen_left_real_mass (J:=36*x+6) (by omega : 4≤x) (by omega)
+  change ((roughChenPrimes D).card:ℝ)≤512*A at hmass
+  have hA : 0≤A := by linarith only [hmass,Nat.cast_nonneg (α:=ℝ) (roughChenPrimes D).card]
+  have hp := hT x ((le_max_right ..).trans hx)
+  have hq := hT D (((le_max_right ..).trans hx).trans hxD)
+  have h₁ : a*x≤(P:ℝ)*L^2 := hp
+  have h₂ : a*x≤2048*A*L^2 := by
+    change Real.log (D:ℝ)^2≤(2*L)^2 at hs
+    have hh := mul_le_mul hmass hs (sq_nonneg _) (mul_nonneg (by norm_num) hA)
+    linarith only [hh,hq,mul_le_mul_of_nonneg_left (by exact_mod_cast hxD : (x:ℝ)≤D) ha.le]
+  have hboth := mul_le_mul h₁ h₂ (mul_nonneg ha.le hr.le) (mul_nonneg (Nat.cast_nonneg _) (sq_nonneg _))
+  have hJ : 36*(x:ℝ)+6≤42*(x:ℝ) := by
+    have hh : (1:ℝ)≤x := by exact_mod_cast (show 1≤x by omega)
+    linarith only [hh]
+  change a^2/20000*x≤(6*(P:ℝ)*A/(36*(x:ℝ)+6))*L^4
+  conv_rhs => rw [div_mul_eq_mul_div]
+  rw [le_div_iff₀ (by positivity)]
+  have h := mul_le_mul_of_nonneg_left hJ (show 0≤a^2/20000*(x:ℝ) by positivity)
+  linarith only [h,hboth,sq_nonneg (a*(x:ℝ))]
+noncomputable def chenOuterOffSixth (x n : ℕ) : ℂ :=
+  let J := 36*x+6
+  let keep := univ.image (fun b : ZMod 6=>((J/6*b.val:ℕ):ZMod J))
+  let f := circleSegment (J:=J) x x (fun p=>(chenExactProduct (2*x+2) p:ℂ))
+  let g := chenDyadicPartner x J
+  chenOuterMajorTarget x (2*x+2) n-freqPart keep (targetConvolution f g) (n:ZMod J)
+
+/-- Except for a power-saving set in each square-root target window, every true exception requires
+a negative off-sixth contribution from the original outer divisor rows and the remaining major modes. -/
+theorem chen_frozen_outer_off_sixth : ∃c : ℝ,0<c ∧ ∀ᶠ X : ℕ in atTop,
+    let x := X/2
+    let M := chenMixedSixth x (2*x+2)
+    c*(x:ℝ)≤M*(Real.log (x:ℝ))^4 ∧
+      (((exceptions X X.sqrt).filter fun n=> -(M/2)<(chenOuterOffSixth x n).re).card:ℝ)*(x:ℝ)^(1/576:ℝ)≤
+        3*chenTargetMinorConstant*x.sqrt := by
+  classical
+  obtain ⟨c,hc,hfloor⟩ := chen_mixed_sixth_floor
+  have hlog := (isLittleO_log_rpow_rpow_atTop 4 (by norm_num : 0<(1/1152:ℝ))).bound (half_pos hc)
+  obtain ⟨T,hT⟩ := eventually_atTop.mp (hfloor.and ((tendsto_natCast_atTop_atTop (R:=ℝ)).eventually hlog))
+  refine ⟨c,hc,?_⟩
+  filter_upwards [chen_frozen_outer_major_bad_count,eventually_ge_atTop (2*(max T 10)+2:ℕ)] with X hbad hX
+  intro x M
+  have hx : max T 10≤x := by dsimp only [x];omega
+  have hx' : 10≤x := (le_max_right ..).trans hx
+  have hr : (0:ℝ)<x := by exact_mod_cast (show 0<x by omega)
+  obtain ⟨hf,hlog⟩ := hT x ((le_max_left ..).trans hx)
+  change c*(x:ℝ)≤M*(Real.log (x:ℝ))^4 at hf
+  refine ⟨hf,?_⟩
+  rw [Real.norm_eq_abs,Real.norm_eq_abs,abs_of_nonneg (Real.rpow_nonneg (Real.log_natCast_nonneg _) _),
+    abs_of_nonneg (Real.rpow_nonneg hr.le _),show (4:ℝ)=((4:ℕ):ℝ) by norm_num,Real.rpow_natCast] at hlog
+  have hs : (x:ℝ)^(1-1/1152:ℝ)≤M/2 := by
+    apply le_of_mul_le_mul_right (a:=(Real.log (x:ℝ))^4) _ (pow_pos (Real.log_pos (by exact_mod_cast (show 1<x by omega))) 4)
+    have h := mul_le_mul_of_nonneg_left hlog (Real.rpow_nonneg hr.le (1-1/1152:ℝ))
+    have hpow : (x:ℝ)^(1-1/1152:ℝ)*(x:ℝ)^(1/1152:ℝ)=x := by rw [←Real.rpow_add hr];norm_num
+    linarith only [h,hf,congrArg (fun y : ℝ=>c/2*y) hpow]
+  have hsub : ((exceptions X X.sqrt).filter fun n=> -(M/2)<(chenOuterOffSixth x n).re)⊆
+      ((exceptions X X.sqrt).filter fun n=>(x:ℝ)^(1-1/1152:ℝ)≤‖chenOuterMajorTarget x (2*x+2) n‖) := by
+    intro n hn
+    obtain ⟨hne,hneg⟩ := mem_filter.mp hn
+    have h6 := (mem_filter.mp hne).2.1
+    change -(M/2)<(chenOuterMajorTarget x (2*x+2) n-_).re at hneg
+    rw [chen_true_mixed_sixth h6,Complex.sub_re,Complex.ofReal_re] at hneg
+    change -(M/2)<(chenOuterMajorTarget x (2*x+2) n).re-M at hneg
+    exact mem_filter.mpr ⟨hne,hs.trans ((by linarith only [hneg] : M/2≤(chenOuterMajorTarget x (2*x+2) n).re).trans (Complex.re_le_norm _))⟩
+  exact (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (card_le_card hsub)) (Real.rpow_nonneg hr.le _)).trans
+    (hbad (2*x+2) le_rfl)
+
 end Conjectures.Goldbach.ChenWindow
