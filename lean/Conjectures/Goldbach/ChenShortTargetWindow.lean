@@ -14142,6 +14142,450 @@ theorem chen_logarithmic_window_exceptions : ∃ η K : ℝ, 0<η ∧ 0<K ∧ �
   have herr : 2≤(H:ℝ)*c := (div_le_iff₀ hc).mp (ht.trans (by exact_mod_cast htH))
   linarith only [hcard,hmass,hsplit',herr]
 
+-- For p ≥ 5 each individual summand excludes two residues. Normalize the
+-- density at a fixed target by the product of the two single-summand densities.
+private noncomputable def pairLocalIncrement (n p : ℕ) : ℝ :=
+  ((4-((forbidden n p).card:ℝ))*(p:ℝ)-4)/((p:ℝ)-2)^2
+
+private theorem pair_local_ratio (n p : ℕ) (hp : 5≤p) :
+    1+pairLocalIncrement n p = ((allowed n p).card:ℝ)*p/((p:ℝ)-2)^2 := by
+  have h : (5:ℝ)≤p := by exact_mod_cast hp
+  have hc : (forbidden n p).card+(allowed n p).card=p := by
+    simpa [forbidden] using (card_sdiff_add_card_eq_card (s:=allowed n p) (t:=range p) sdiff_subset)
+  have hcr : ((forbidden n p).card:ℝ)+((allowed n p).card:ℝ)=p := by exact_mod_cast hc
+  unfold pairLocalIncrement
+  field_simp [(by linarith : (p:ℝ)-2≠0)]
+  linear_combination -(p:ℝ)*hcr
+
+private theorem pair_model_floor (n : ℕ) (P : Finset ℕ) (hp : ∀ p∈P,5≤p) :
+    (3/32:ℝ)≤∏ p∈P, (1+pairLocalIncrement n p) := by
+  refine (correction_floor P hp).trans (prod_le_prod₀ ?_ ?_)
+  · intro p h
+    have hp' : (5:ℝ)≤p := by exact_mod_cast hp p h
+    unfold correction
+    exact div_nonneg (mul_nonneg (by linarith) (by positivity)) (by positivity)
+  · intro p h
+    have hp' : (5:ℝ)≤p := by exact_mod_cast hp p h
+    have hp₀ : (0:ℝ)<p := by positivity
+    have h₂ : 0<(p:ℝ)-2 := by linarith
+    have h₁ : 0<(p:ℝ)-1 := by linarith
+    have hs : (p:ℝ)*((p:ℝ)-2)≤((p:ℝ)-1)^2 := by nlinarith
+    have hs' := pow_le_pow_left₀ (mul_nonneg hp₀.le h₂.le) hs 2
+    have hfour : (p:ℝ)-4≤((allowed n p).card:ℝ) := by
+      have hf := four_classes n p
+      have h4 : 4≤p := by have := hp p h; omega
+      exact_mod_cast hf
+    rw [pair_local_ratio n p (hp p h)]
+    calc correction p ≤ ((p:ℝ)-4)*p/((p:ℝ)-2)^2 := by
+           unfold correction
+           rw [div_le_div_iff₀ (pow_pos h₁ _) (sq_pos_of_pos h₂)]
+           nlinarith only [mul_le_mul_of_nonneg_left hs' (show 0≤((p:ℝ)-4)*p from mul_nonneg (by linarith) hp₀.le)]
+         _ ≤ _ := by gcongr
+
+private theorem pair_local_bounds (n p : ℕ) (h5 : 5≤p) (hp : p.Prime) :
+    Real.sqrt p*|pairLocalIncrement n p|≤32 ∧
+    (¬p∣2*n*(n+2)*(n+4) → Real.sqrt p*|pairLocalIncrement n p|≤16*(p:ℝ)^(-(3/2:ℝ))) := by
+  have h : (5:ℝ)≤p := by exact_mod_cast h5
+  have hp₀ : (0:ℝ)<p := by exact_mod_cast hp.pos
+  have h₂ : 0<(p:ℝ)-2 := by linarith
+  have hsq : (p:ℝ)^2≤4*((p:ℝ)-2)^2 := by
+    have ht := pow_le_pow_left₀ hp₀.le (show (p:ℝ)≤2*((p:ℝ)-2) by linarith) 2
+    linarith only [ht]
+  have hf : ((forbidden n p).card:ℝ)≤4 := by exact_mod_cast forbidden_four n p
+  have hnum : |(4-((forbidden n p).card:ℝ))*(p:ℝ)-4|≤8*p := by
+    apply abs_le.mpr
+    constructor
+    · linarith only [mul_nonneg (sub_nonneg.mpr hf) hp₀.le,h]
+    · linarith only [mul_nonneg (Nat.cast_nonneg (α:=ℝ) (forbidden n p).card) hp₀.le,h]
+  constructor
+  · have hs := Real.sqrt_le_self_iff.mpr (Or.inr (show (1:ℝ)≤p by linarith))
+    rw [pairLocalIncrement,abs_div,abs_of_nonneg (sq_nonneg ((p:ℝ)-2)),←mul_div_assoc,div_le_iff₀ (sq_pos_of_pos h₂)]
+    linarith only [hsq,mul_le_mul hs hnum (abs_nonneg _) hp₀.le]
+  · intro hreg
+    rw [pairLocalIncrement,regular_four_roots hp hreg]
+    simp only [Nat.cast_ofNat,sub_self,zero_mul,zero_sub,abs_div,abs_neg,abs_of_nonneg (sq_nonneg ((p:ℝ)-2)),abs_of_nonneg (by norm_num : (0:ℝ)≤4)]
+    have he : (p:ℝ)^(-(3/2:ℝ))*(p:ℝ)^2=Real.sqrt p := by
+      rw [←Real.rpow_two,←Real.rpow_add hp₀,Real.sqrt_eq_rpow]
+      norm_num
+    apply le_of_mul_le_mul_right (a:=(p:ℝ)^2) _ (sq_pos_of_pos hp₀)
+    rw [mul_assoc 16,he]
+    rw [←mul_div_assoc,div_mul_eq_mul_div,div_le_iff₀ (sq_pos_of_pos h₂)]
+    linarith only [mul_le_mul_of_nonneg_left hsq (show 0≤4*Real.sqrt p by positivity)]
+
+private theorem rankin_product_error (P : Finset ℕ) (u : ℕ→ℝ) (Q : ℕ) :
+    Real.sqrt Q * |(∏ p∈P, (1+u p))-
+      ∑ S∈P.powerset.filter (fun S => (∏ p∈S,p)≤Q), ∏ p∈S,u p| ≤
+      ∏ p∈P, (1+Real.sqrt p*|u p|) := by
+  classical
+  let A := P.powerset.filter (fun S => (∏ p∈S,p)≤Q)
+  let B := P.powerset\A
+  have he : (∏ p∈P, (1+u p))-(∑ S∈A,∏ p∈S,u p) = ∑ S∈B,∏ p∈S,u p := by
+    rw [prod_one_add,sub_eq_iff_eq_add]
+    exact (sum_sdiff (filter_subset _ _)).symm
+  rw [he,prod_one_add]
+  have hsum := norm_sum_le B (fun S => ∏ p∈S,u p)
+  simp only [Real.norm_eq_abs,abs_prod] at hsum
+  apply (mul_le_mul_of_nonneg_left hsum (Real.sqrt_nonneg _)).trans
+  rw [mul_sum]
+  apply (sum_le_sum (s:=B) (g:=fun S : Finset ℕ => ∏ p∈S,Real.sqrt p*|u p|) ?_).trans
+    (sum_le_sum_of_subset_of_nonneg sdiff_subset (fun S _ _ => prod_nonneg fun _ _ => by positivity))
+  intro S hS
+  have hh := mem_sdiff.mp hS
+  have hq : Q≤∏ p∈S,p := by
+    by_contra! ho
+    exact hh.2 (mem_filter.mpr ⟨hh.1,ho.le⟩)
+  rw [prod_mul_distrib,←Real.sqrt_prod S (x:=fun p : ℕ => (p:ℝ)) (fun p _ => Nat.cast_nonneg _),←Nat.cast_prod]
+  exact mul_le_mul_of_nonneg_right (Real.sqrt_le_sqrt (by exact_mod_cast hq))
+    (prod_nonneg fun p _ => abs_nonneg _)
+
+-- Regular primes contribute a summable p^(-3/2) after the square-root weight.
+-- At a collision prime charge a factor to the single integer 2*n*(n+2)*(n+4).
+private theorem pair_rankin_budget (ε : ℝ) (hε : 0<ε) :
+    ∃ C : ℝ, 0<C ∧ ∀ n : ℕ, 0<n → ∀ P : Finset ℕ, (∀ p∈P,5≤p ∧ p.Prime) →
+    (∏ p∈P, (1+Real.sqrt p*|pairLocalIncrement n p|)) ≤ C*((2*n*(n+2)*(n+4):ℕ):ℝ)^ε := by
+  classical
+  obtain ⟨T,hT⟩ := eventually_atTop.mp (((tendsto_rpow_atTop hε).comp
+    (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (33:ℝ))
+  let t (p : ℕ) := (p:ℝ)^(-(3/2:ℝ))
+  let D := Real.exp (16*∑' p : ℕ,t p)
+  refine ⟨D*33^T,by dsimp only [D]; positivity,?_⟩
+  intro n hn P hP
+  let N := 2*n*(n+2)*(n+4)
+  have hN : 0<N := by dsimp only [N]; positivity
+  let a (p : ℕ) := if p<T then (33:ℝ) else 1
+  let b (p : ℕ) := if p∣N then (p:ℝ)^ε else 1
+  have ht (p : ℕ) : 0≤t p := Real.rpow_nonneg (Nat.cast_nonneg _) _
+  have he (p : ℕ) : 1≤Real.exp (16*t p) := Real.one_le_exp (by positivity)
+  have hpt (p : ℕ) (hp : p∈P) :
+      1+Real.sqrt p*|pairLocalIncrement n p| ≤ Real.exp (16*t p)*a p*b p := by
+    obtain ⟨h5,hpr⟩ := hP p hp
+    obtain ⟨hu,hr⟩ := pair_local_bounds n p h5 hpr
+    have hpow : (1:ℝ)≤(p:ℝ)^ε := Real.one_le_rpow (by exact_mod_cast (show 1≤p by omega)) hε.le
+    have ha : 1≤a p := by dsimp only [a]; split <;> norm_num
+    by_cases hc : p∣N
+    · change _≤Real.exp _ * a p * (if p∣N then (p:ℝ)^ε else 1)
+      rw [if_pos hc]
+      apply (show 1+Real.sqrt p*|pairLocalIncrement n p|≤33 by linarith only [hu]).trans
+      by_cases hsmall : p<T
+      · rw [show a p=33 by simp [a,hsmall]]
+        calc (33:ℝ) ≤ Real.exp (16*t p)*33 := by linarith only [he p]
+             _ ≤ _ := le_mul_of_one_le_right (by positivity) hpow
+      · exact (hT p (by omega)).trans (le_mul_of_one_le_left (zero_le_one.trans hpow)
+          (one_le_mul_of_one_le_of_one_le (he p) ha))
+    · rw [show b p=1 by simp [b,hc],mul_one]
+      have h := hr hc
+      exact (show 1+Real.sqrt p*|pairLocalIncrement n p|≤Real.exp (16*t p) by
+        linarith only [h,Real.add_one_le_exp (16*t p)]).trans (le_mul_of_one_le_right (Real.exp_pos _).le ha)
+  have hsum := (Real.summable_nat_rpow.mpr (by norm_num : -(3/2:ℝ) < -1)).sum_le_tsum P (fun p _ => ht p)
+  have heprod : (∏ p∈P, Real.exp (16*t p))≤D := by
+    rw [←Real.exp_sum,←mul_sum]; exact Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hsum (by norm_num))
+  have haprod : (∏ p∈P, a p)≤(33:ℝ)^T := by
+    change (∏ p∈P, if p<T then (33:ℝ) else 1)≤_
+    rw [←prod_filter,prod_const]
+    apply pow_le_pow_right₀ (by norm_num)
+    simpa only [card_range] using card_le_card (show P.filter (fun p => p<T)⊆range T from fun p hp => mem_range.mpr (mem_filter.mp hp).2)
+  let S := P.filter fun p => p∣N
+  have hsub : S⊆N.primeFactors := fun p hp => Nat.mem_primeFactors.mpr ⟨(hP p (mem_filter.mp hp).1).2,(mem_filter.mp hp).2,hN.ne'⟩
+  have hd := (Finset.prod_dvd_prod_of_subset S N.primeFactors id hsub).trans N.prod_primeFactors_dvd
+  have hbprod : (∏ p∈P,b p)≤(N:ℝ)^ε := by
+    change (∏ p∈P, if p∣N then (p:ℝ)^ε else 1)≤_
+    rw [←prod_filter]
+    change (∏ p∈S, (p:ℝ)^ε)≤_
+    rw [Real.finsetProd_rpow S (fun p : ℕ => (p:ℝ)) (fun p _ => Nat.cast_nonneg _) ε,←Nat.cast_prod]
+    exact Real.rpow_le_rpow (by positivity) (by exact_mod_cast Nat.le_of_dvd hN hd) hε.le
+  have hh := prod_le_prod₀ (s:=P) (fun (p : ℕ) _ => show 0≤1+Real.sqrt p*|pairLocalIncrement n p| by positivity) hpt
+  rw [prod_mul_distrib,prod_mul_distrib] at hh
+  exact hh.trans (mul_le_mul (mul_le_mul heprod haprod
+    (prod_nonneg fun p _ => by dsimp only [a]; split <;> norm_num) (Real.exp_pos _).le) hbprod
+    (prod_nonneg fun p _ => by dsimp only [b]; split <;> positivity) (by dsimp only [D]; positivity))
+
+theorem chen_truncated_pair_density (ε : ℝ) (hε : 0<ε) :
+    ∃ C : ℝ, 0<C ∧ ∀ n Q : ℕ, 0<n → ∀ P : Finset ℕ, (∀ p∈P,5≤p ∧ p.Prime) →
+    (3/32:ℝ)*Real.sqrt Q ≤ Real.sqrt Q*
+      (∑ S∈P.powerset.filter (fun S => (∏ p∈S,p)≤Q), ∏ p∈S,pairLocalIncrement n p)
+      + C*((2*n*(n+2)*(n+4):ℕ):ℝ)^ε := by
+  obtain ⟨C,hC,h⟩ := pair_rankin_budget ε hε
+  refine ⟨C,hC,?_⟩
+  intro n Q hn P hP
+  have ht := (rankin_product_error P (pairLocalIncrement n) Q).trans (h n hn P hP)
+  have hf := mul_le_mul_of_nonneg_left (pair_model_floor n P (fun p hp => (hP p hp).1)) (Real.sqrt_nonneg (Q:ℝ))
+  have he := mul_le_mul_of_nonneg_left (le_abs_self ((∏ p∈P, (1+pairLocalIncrement n p))-
+    (∑ S∈P.powerset.filter (fun S => (∏ p∈S,p)≤Q), ∏ p∈S,pairLocalIncrement n p))) (Real.sqrt_nonneg (Q:ℝ))
+  linarith only [ht,hf,he]
+
+-- The modulus cutoff can be an arbitrarily small fixed power of the target.
+theorem chen_pair_density_power_cutoff (σ : ℝ) (hσ : 0<σ) :
+    ∀ᶠ n : ℕ in atTop, ∀ Q : ℕ, (n:ℝ)^σ≤Q → ∀ P : Finset ℕ, (∀ p∈P,5≤p ∧ p.Prime) →
+      (3/64:ℝ)≤∑ S∈P.powerset.filter (fun S => (∏ p∈S,p)≤Q), ∏ p∈S,pairLocalIncrement n p := by
+  obtain ⟨C,hC,h⟩ := chen_truncated_pair_density (σ/16) (by positivity)
+  have hg := ((tendsto_rpow_atTop (show 0<σ/4 by positivity)).comp
+    (tendsto_natCast_atTop_atTop (R:=ℝ))).eventually_ge_atTop (64*C)
+  filter_upwards [hg,eventually_ge_atTop (8:ℕ)] with n hn h8
+  intro Q hQ P hP
+  have hn₀ : (0:ℝ)<n := by exact_mod_cast (show 0<n by omega)
+  let v := (n:ℝ)^(σ/4)
+  have hv : 0<v := Real.rpow_pos_of_pos hn₀ _
+  change 64*C≤v at hn
+  have hbound : 2*n*(n+2)*(n+4)≤n^4 := calc
+    _ ≤ 2*n*(2*n)*(2*n) := by gcongr <;> omega
+    _ = 8*n^3 := by ring
+    _ ≤ n*n^3 := Nat.mul_le_mul_right _ h8
+    _ = _ := by ring
+  have herr : ((2*n*(n+2)*(n+4):ℕ):ℝ)^(σ/16)≤v := calc
+    _ ≤ ((n:ℝ)^4)^(σ/16) := Real.rpow_le_rpow (by positivity) (by exact_mod_cast hbound) (by positivity)
+    _ = v := by rw [←Real.rpow_natCast_mul hn₀.le]; dsimp only [v]; congr 1; push_cast; ring
+  have hsq : v^2≤Real.sqrt Q := calc
+    v^2 = Real.sqrt ((n:ℝ)^σ) := by
+      rw [Real.sqrt_eq_rpow,←Real.rpow_mul hn₀.le]
+      dsimp only [v]
+      rw [←Real.rpow_mul_natCast hn₀.le]
+      congr 1; push_cast; ring
+    _ ≤ _ := Real.sqrt_le_sqrt hQ
+  have hsqrt : 0<Real.sqrt Q := (sq_pos_of_pos hv).trans_le hsq
+  have hsmall : C*((2*n*(n+2)*(n+4):ℕ):ℝ)^(σ/16)≤(3/64)*Real.sqrt Q := by
+    have hx := mul_le_mul_of_nonneg_right hn hv.le
+    linarith only [mul_le_mul_of_nonneg_left herr hC.le,hx,hsq,sq_nonneg v]
+  apply le_of_mul_le_mul_left (a:=Real.sqrt Q) _ hsqrt
+  linarith only [h n Q (by omega) P hP,hsmall]
+
+private noncomputable def localSiftMask (p : ℕ) [NeZero p] (a : ZMod p) : ℂ :=
+  if a=0 ∨ a= -2 then 0 else 1
+
+private theorem local_sift_pairs {p : ℕ} [NeZero p] (n : ℕ) :
+    targetConvolution (localSiftMask p) (localSiftMask p) (n:ZMod p) = ((allowed n p).card:ℂ) := by
+  classical
+  let T := univ.filter fun a : ZMod p => a≠0 ∧ a≠ -2 ∧ a≠(n:ZMod p) ∧ a≠(n:ZMod p)+2
+  have hT (a : ZMod p) : a∈T ↔ a≠0 ∧ a≠ -2 ∧ a≠(n:ZMod p) ∧ a≠(n:ZMod p)+2 := by simp [T]
+  have he (a : ZMod p) : (n:ZMod p)-a= -2 ↔ a=(n:ZMod p)+2 := by
+    constructor <;> intro h <;> linear_combination -h
+  have ht (a : ZMod p) : localSiftMask p a*localSiftMask p ((n:ZMod p)-a) = if a∈T then 1 else 0 := by
+    simp only [localSiftMask,hT,sub_eq_zero,he,eq_comm (a:=(n:ZMod p)) (b:=a)]
+    split_ifs <;> norm_num <;> tauto
+  have hmap : T.image ZMod.val=allowed n p := by
+    ext r
+    constructor
+    · rintro hr
+      obtain ⟨a,ha,rfl⟩ := mem_image.mp hr
+      obtain ⟨h0,h2,hn,hn2⟩ := (hT a).mp ha
+      apply Finset.mem_sdiff.mpr
+      refine ⟨mem_range.mpr a.val_lt,?_⟩
+      simp only [natMod_library,mem_insert,mem_singleton,not_or]
+      refine ⟨fun h => h0 (ZMod.val_injective p (by simpa using h)),
+        fun h => h2 (ZMod.val_injective p h),fun h => hn (ZMod.val_injective p (by simpa only [ZMod.val_natCast] using h)),
+        fun h => hn2 (ZMod.val_injective p (by simpa only [←Nat.cast_ofNat (R:=ZMod p) (n:=2),←Nat.cast_add,ZMod.val_natCast] using h))⟩
+    · intro hr
+      obtain ⟨hlo,hnot⟩ := mem_sdiff.mp hr
+      have heq := ZMod.val_natCast_of_lt (mem_range.mp hlo)
+      refine mem_image.mpr ⟨(r:ZMod p),(hT _).mpr ?_,heq⟩
+      simp only [natMod_library,mem_insert,mem_singleton,not_or] at hnot
+      obtain ⟨h0,h2,hn,hn2⟩ := hnot
+      refine ⟨fun h => h0 (by simpa only [heq,ZMod.val_zero] using congrArg ZMod.val h),
+        fun h => h2 (by simpa only [heq] using congrArg ZMod.val h),
+        fun h => hn (by simpa only [heq,ZMod.val_natCast] using congrArg ZMod.val h),
+        fun h => hn2 (by simpa only [←Nat.cast_ofNat (R:=ZMod p) (n:=2),←Nat.cast_add,heq,ZMod.val_natCast] using congrArg ZMod.val h)⟩
+  have hcard : T.card=(allowed n p).card := by rw [←hmap,card_image_of_injective _ (ZMod.val_injective p)]
+  unfold targetConvolution
+  simp_rw [ht]
+  rw [←sum_filter]
+  simpa only [filter_mem_eq_inter,univ_inter,sum_const,nsmul_eq_mul,mul_one,hcard]
+
+private theorem local_sift_zero {p : ℕ} [NeZero p] (hp : 5≤p) :
+    ZMod.dft (localSiftMask p) 0=(p:ℂ)-2 := by
+  classical
+  have hne : (0:ZMod p)≠ -2 := by
+    intro h
+    have he : (2:ZMod p)=0 := by linear_combination h
+    have hd := (ZMod.natCast_eq_zero_iff 2 p).mp (by simpa using he)
+    have := Nat.le_of_dvd (by decide : 0<2) hd
+    omega
+  let B : Finset (ZMod p) := {0,-2}
+  have hb : B.card=2 := by simp [B,hne]
+  have hc : ((Bᶜ).card:ℂ)=(p:ℂ)-2 := by
+    rw [card_compl,hb,ZMod.card,Nat.cast_sub (by omega)]
+    norm_num
+  rw [ZMod.dft_apply_zero,←hc]
+  have ht (a : ZMod p) : localSiftMask p a = if a∈Bᶜ then 1 else 0 := by
+    simp only [localSiftMask,B,mem_compl,mem_insert,mem_singleton]
+    split_ifs <;> rfl
+  simp_rw [ht]
+  rw [←sum_filter]
+  simp only [filter_mem_eq_inter,univ_inter,sum_const,nsmul_eq_mul,mul_one]
+
+theorem chen_local_sift_fourier {p : ℕ} [NeZero p] (n : ℕ) (hp : 5≤p) :
+    ((p:ℂ)-2)^2*(pairLocalIncrement n p:ℂ) =
+      ∑ k∈(univ.erase (0:ZMod p)), ZMod.stdAddChar (k*(n:ZMod p))*(ZMod.dft (localSiftMask p) k)^2 := by
+  classical
+  let g := localSiftMask p
+  let f (k : ZMod p) := ZMod.stdAddChar (k*(n:ZMod p))*(ZMod.dft g k)^2
+  have h := congrFun (ZMod.dft.symm_apply_apply (targetConvolution g g)) (n:ZMod p)
+  rw [ZMod.invDFT_apply,local_sift_pairs] at h
+  simp only [smul_eq_mul,target_dft,←sq] at h
+  have hall : (∑ k,f k)=(p:ℂ)*((allowed n p).card:ℂ) := by
+    have h' := congrArg (fun z : ℂ => (p:ℂ)*z) h
+    simpa only [mul_inv_cancel_left₀ (NeZero.ne (p:ℂ)),f,g] using h'
+  have hz : f 0=((p:ℂ)-2)^2 := by simp [f,g,local_sift_zero hp]
+  have hr : 1+(pairLocalIncrement n p:ℂ)=((allowed n p).card:ℂ)*(p:ℂ)/((p:ℂ)-2)^2 := by
+    exact_mod_cast pair_local_ratio n p hp
+  have hn : (p:ℂ)-2≠0 := sub_ne_zero.mpr (by exact_mod_cast (show p≠2 by omega))
+  have ht := (eq_div_iff (pow_ne_zero 2 hn)).mp hr
+  have he := sum_erase_add univ f (mem_univ (0:ZMod p))
+  rw [hall,hz] at he
+  change _ = ∑ k∈univ.erase 0, f k
+  linear_combination ht-he
+
+-- The mean over all short translates is taken separately at each frequency.
+-- Only the first summand is twisted.
+private noncomputable def shortTwist {J : ℕ} [NeZero J] (B : ℕ) (k : ZMod J)
+    (f : ZMod J → ℂ) (u : ZMod J) : ℂ :=
+  ∑ j∈range B, ZMod.stdAddChar (-(k*(j:ZMod J)))*f (u+(j:ZMod J))
+
+private theorem shortTwist_transform {J : ℕ} [NeZero J] (B : ℕ) (k h : ZMod J) (f : ZMod J→ℂ) :
+    ZMod.dft (shortTwist B k f) h =
+      (∑ j∈range B, ZMod.stdAddChar ((h-k)*(j:ZMod J)))*ZMod.dft f h := by
+  classical
+  simp only [ZMod.dft_apply,smul_eq_mul,shortTwist,mul_sum,sum_mul]
+  rw [sum_comm]
+  conv_rhs => rw [sum_comm]
+  apply sum_congr rfl
+  intro j _
+  let g (a : ZMod J) := ZMod.stdAddChar ((h-k)*(j:ZMod J))*(ZMod.stdAddChar (-(a*h))*f a)
+  calc (∑ a : ZMod J, _) = ∑ a : ZMod J,g (a+(j:ZMod J)) := by
+         apply sum_congr rfl; intro a _
+         dsimp only [g]
+         rw [←mul_assoc,←mul_assoc,←AddChar.map_add_eq_mul,←AddChar.map_add_eq_mul]
+         congr 2; ring
+       _ = _ := Equiv.sum_comp (Equiv.addRight (j:ZMod J)) g
+
+private theorem short_mean_band {J K B : ℕ} [NeZero J] (hw : 16*K*B≤J) (hK : K≤J)
+    (k : ZMod J) (f : ZMod J→ℂ) :
+    (B:ℝ)^2*(∑ r∈range K, ‖ZMod.dft f (k-(r:ZMod J))‖^2) ≤
+      4*(J:ℝ)*∑ u, ‖shortTwist B (k-(K:ZMod J)) f u‖^2 := by
+  classical
+  let g := shortTwist B (k-(K:ZMod J)) f
+  have hlocal (r : ℕ) (hr : r∈range K) : (B:ℝ)^2*‖ZMod.dft f (k-(r:ZMod J))‖^2 ≤
+      4*‖ZMod.dft g (k-(r:ZMod J))‖^2 := by
+    have hr' : r≤K := (mem_range.mp hr).le
+    have hlow := windowMask_lower (K:=B) (X:=0) (H:=K) (J:=J) hw (n:=K-r) (mem_Icc.mpr ⟨by omega,by omega⟩)
+    have htw : k-(r:ZMod J)-(k-(K:ZMod J))=((K-r:ℕ):ZMod J) := by rw [Nat.cast_sub hr']; abel
+    rw [show ZMod.dft g (k-(r:ZMod J))=_ from shortTwist_transform B _ _ f,htw]
+    simp only [windowMask,Nat.cast_zero,sub_zero] at hlow
+    rw [norm_mul,mul_pow]
+    have h := pow_le_pow_left₀ (Nat.cast_nonneg B (α:=ℝ)) hlow 2
+    linarith only [mul_le_mul_of_nonneg_right h (sq_nonneg ‖ZMod.dft f (k-(r:ZMod J))‖)]
+  have hi : Set.InjOn (fun r : ℕ => k-(r:ZMod J)) (range K) := by
+    intro a ha b hb hab
+    have e : (a:ZMod J)=(b:ZMod J) := by simpa using hab
+    simpa only [ZMod.val_natCast_of_lt ((mem_range.mp ha).trans_le hK),ZMod.val_natCast_of_lt ((mem_range.mp hb).trans_le hK)] using congrArg ZMod.val e
+  have hh : (∑ r∈range K, ‖ZMod.dft g (k-(r:ZMod J))‖^2)≤∑ w, ‖ZMod.dft g w‖^2 := by
+    rw [←sum_image (f:=fun w => ‖ZMod.dft g w‖^2) hi]
+    exact sum_le_univ_sum_of_nonneg fun w => sq_nonneg _
+  rw [cycle_parseval] at hh
+  have he := sum_le_sum hlocal
+  rw [←mul_sum,←mul_sum] at he
+  exact he.trans ((mul_le_mul_of_nonneg_left hh (by norm_num : (0:ℝ)≤4)).trans_eq (by ring))
+
+private theorem short_convolution_energy {J K X H : ℕ} [NeZero J] (hw : 16*H*K≤J) (hx : X+H<J)
+    (f g : ZMod J→ℂ) (L : ℝ) (hL : 0≤L)
+    (hband : ∀ k : ZMod J, (∑ r∈range K, ‖ZMod.dft f (k-(r:ZMod J))‖^2)≤L) :
+    (∑ n∈Icc X (X+H), ‖targetConvolution f g (n:ZMod J)‖^2)*(K:ℝ)^2 ≤
+      4*L*K*∑ j, ‖g j‖^2 := by
+  classical
+  let v (n : ZMod J) := windowMask K X n * targetConvolution f g n
+  let G (k : ZMod J) := ∑ r∈range K, ‖ZMod.dft g (k-(r:ZMod J))‖^2
+  have hpt (k : ZMod J) : ‖ZMod.dft v k‖^2≤L*G k := by
+    have hu : ‖ZMod.dft v k‖≤∑ r∈range K, ‖ZMod.dft f (k-(r:ZMod J))‖*‖ZMod.dft g (k-(r:ZMod J))‖ := by
+      rw [show ZMod.dft v k=_ from windowMask_dft K X _ k]
+      exact (norm_sum_le _ _).trans_eq (by simp [target_dft,norm_mul,ZMod.stdAddChar_apply])
+    exact (pow_le_pow_left₀ (norm_nonneg _) hu 2).trans ((sum_mul_sq_le_sq_mul_sq (range K) _ _).trans
+      (mul_le_mul_of_nonneg_right (hband k) (sum_nonneg fun _ _ => sq_nonneg _)))
+  have hG : (∑ k,G k)=(K:ℝ)*((J:ℝ)*∑ k, ‖g k‖^2) := by
+    dsimp only [G]; rw [sum_comm]
+    have hs (r : ℕ) : (∑ k : ZMod J, ‖ZMod.dft g (k-(r:ZMod J))‖^2)=∑ k, ‖ZMod.dft g k‖^2 :=
+      Equiv.sum_comp (Equiv.subRight (r:ZMod J)) (fun k => ‖ZMod.dft g k‖^2)
+    simp only [hs,cycle_parseval,sum_const,card_range,nsmul_eq_mul]
+  have htot := sum_le_sum (s:=univ) fun k _ => hpt k
+  rw [cycle_parseval,←mul_sum,hG] at htot
+  have hJ : (0:ℝ)<J := by exact_mod_cast NeZero.pos J
+  have hm : (∑ j, ‖v j‖^2)≤L*K*∑ j, ‖g j‖^2 := by
+    apply le_of_mul_le_mul_left (a:=(J:ℝ)) _ hJ
+    linarith only [htot]
+  have hi : Set.InjOn (fun n : ℕ => (n:ZMod J)) (Icc X (X+H)) := by
+    intro a ha b hb hab
+    simpa only [ZMod.val_natCast_of_lt ((mem_Icc.mp ha).2.trans_lt hx),ZMod.val_natCast_of_lt ((mem_Icc.mp hb).2.trans_lt hx)] using congrArg ZMod.val hab
+  have hsub : (∑ n∈Icc X (X+H), ‖v (n:ZMod J)‖^2)≤∑ j, ‖v j‖^2 := by
+    rw [←sum_image (f:=fun j => ‖v j‖^2) hi]
+    exact sum_le_univ_sum_of_nonneg fun _ => sq_nonneg _
+  have hloc (n : ℕ) (hn : n∈Icc X (X+H)) :
+      ‖targetConvolution f g (n:ZMod J)‖^2*(K:ℝ)^2≤4*‖v (n:ZMod J)‖^2 := by
+    have h := pow_le_pow_left₀ (Nat.cast_nonneg K (α:=ℝ)) (windowMask_lower (J:=J) hw hn) 2
+    dsimp only [v]; rw [norm_mul,mul_pow]
+    linarith only [mul_le_mul_of_nonneg_left h (sq_nonneg ‖targetConvolution f g (n:ZMod J)‖)]
+  have hh := sum_le_sum hloc
+  rw [←sum_mul,←mul_sum] at hh
+  linarith only [hh,hm,hsub]
+
+theorem chen_window_from_twisted_means {J K H X : ℕ} [NeZero J] (hH : 0<H)
+    (hK : 0<K) (hw : 16*H*K≤J) (hwidth : J≤128*H*K) (hx : X+H<J)
+    (f g : ZMod J→ℂ) (T : ℝ)
+    (hmean : ∀ k : ZMod J, (∑ u, ‖shortTwist H k f u‖^2)≤T*(H:ℝ)^2) :
+    (∑ n∈Icc X (X+H), ‖targetConvolution f g (n:ZMod J)‖^2) ≤
+      2048*H*T*∑ u, ‖g u‖^2 := by
+  have hp : (0:ℝ)<H := by exact_mod_cast hH
+  have hkp : (0:ℝ)<K := by exact_mod_cast hK
+  have hT : 0≤T := by
+    have hh := (sum_nonneg (s:=univ) (fun u _ => sq_nonneg ‖shortTwist H (0:ZMod J) f u‖)).trans (hmean 0)
+    exact nonneg_of_mul_nonneg_left hh (sq_pos_of_pos hp)
+  have hKJ : K≤J := (Nat.le_mul_of_pos_left K (show 0<16*H by positivity)).trans hw
+  have hband (k : ZMod J) : (∑ r∈range K, ‖ZMod.dft f (k-(r:ZMod J))‖^2) ≤ 4*J*T := by
+    apply le_of_mul_le_mul_left (a:=(H:ℝ)^2) _ (sq_pos_of_pos hp)
+    have hh := short_mean_band (B:=H) (K:=K) (show 16*K*H≤J by simpa only [mul_assoc,Nat.mul_comm K H] using hw) hKJ k f
+    exact hh.trans ((mul_le_mul_of_nonneg_left (hmean _) (by positivity)).trans_eq (by ring))
+  let G := ∑ u, ‖g u‖^2
+  have hG : 0≤G := sum_nonneg fun _ _ => sq_nonneg _
+  have hh := short_convolution_energy hw hx f g _ (by positivity) hband
+  have hJ : (J:ℝ)≤128*H*K := by exact_mod_cast hwidth
+  apply le_of_mul_le_mul_right (a:=(K:ℝ)^2) _ (sq_pos_of_pos hkp)
+  apply hh.trans
+  change 4*(4*J*T)*K*G ≤ 2048*H*T*G*(K:ℝ)^2
+  linarith only [mul_le_mul_of_nonneg_right hJ (show 0≤16*T*K*G by positivity)]
+
+-- S can discard the neighborhoods of major frequencies. The twisted means are
+-- evaluated on the full arithmetic input, only at centers outside D.
+theorem chen_minor_window_from_twisted_means {J K H X : ℕ} [NeZero J] (hH : 0<H)
+    (hK : 0<K) (hw : 16*H*K≤J) (hwidth : J≤128*H*K) (hx : X+H<J)
+    (f g : ZMod J→ℂ) (S D : Finset (ZMod J)) (T : ℝ) (hT : 0≤T)
+    (hsep : ∀ k∈S, ∀ r∈range K, k-(K:ZMod J)+(r:ZMod J)∉D)
+    (hmean : ∀ k∉D, (∑ u, ‖shortTwist H k f u‖^2)≤T*(H:ℝ)^2) :
+    (∑ n∈Icc X (X+H), ‖targetConvolution (freqPart S f) g (n:ZMod J)‖^2) ≤
+      2048*H*T*∑ u, ‖g u‖^2 := by
+  classical
+  have hp : (0:ℝ)<H := by exact_mod_cast hH
+  have hkp : (0:ℝ)<K := by exact_mod_cast hK
+  have hKJ : K≤J := (Nat.le_mul_of_pos_left K (show 0<16*H by positivity)).trans hw
+  have he : ZMod.dft (freqPart S f) = (fun k => if k ∈ S then ZMod.dft f k else 0) := ZMod.dft.apply_symm_apply _
+  have hband (k : ZMod J) : (∑ r∈range K, ‖ZMod.dft (freqPart S f) (k-(r:ZMod J))‖^2) ≤ 4*J*T := by
+    rw [he]
+    by_cases hd : k-(K:ZMod J)∈D
+    · have hzero (r : ℕ) (hr : r∈range K) : k-(r:ZMod J)∉S := by
+        intro hs
+        have h := hsep _ hs r hr
+        exact h ((show k-(r:ZMod J)-(K:ZMod J)+(r:ZMod J)=k-(K:ZMod J) by abel) ▸ hd)
+      rw [sum_eq_zero fun r hr => by simp [hzero r hr]]
+      positivity
+    · apply (sum_le_sum (g:=fun r : ℕ => ‖ZMod.dft f (k-(r:ZMod J))‖^2) (fun r _ => by
+        by_cases h : k-(r:ZMod J)∈S <;> simp [h])).trans
+      apply le_of_mul_le_mul_left (a:=(H:ℝ)^2) _ (sq_pos_of_pos hp)
+      have hh := short_mean_band (B:=H) (K:=K) (show 16*K*H≤J by simpa only [mul_assoc,Nat.mul_comm K H] using hw) hKJ k f
+      exact hh.trans ((mul_le_mul_of_nonneg_left (hmean _ hd) (by positivity)).trans_eq (by ring))
+  let G := ∑ u, ‖g u‖^2
+  have hG : 0≤G := sum_nonneg fun _ _ => sq_nonneg _
+  have hh := short_convolution_energy hw hx (freqPart S f) g _ (by positivity) hband
+  have hJ : (J:ℝ)≤128*H*K := by exact_mod_cast hwidth
+  apply le_of_mul_le_mul_right (a:=(K:ℝ)^2) _ (sq_pos_of_pos hkp)
+  apply hh.trans
+  change 4*(4*J*T)*K*G ≤ 2048*H*T*G*(K:ℝ)^2
+  linarith only [mul_le_mul_of_nonneg_right hJ (show 0≤16*T*K*G by positivity)]
+
 end
 
 end
