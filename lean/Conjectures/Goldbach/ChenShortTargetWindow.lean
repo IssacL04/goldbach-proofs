@@ -3608,10 +3608,9 @@ private def geomBound (D R : ℕ) (ξ : ℂ) (G : ℝ) : Prop :=
   ∀ d ∈ Finset.Icc 1 D, ∀ r ∈ Finset.Icc 1 R, ∀ k : ℕ,
     ‖∑ j ∈ Finset.range k, (ξ^(d.lcm r))^j‖ + 1 ≤ G
 
-theorem low_divisor_fourier (A B D R : ℕ) (a b : ℕ → ℂ) (ξ : ℂ) (hn : ‖ξ‖=1)
-    (G : ℝ) (hg : geomBound D R ξ G) :
-    ‖∑ i ∈ Finset.range B, ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)‖ ≤
-       (∑ d ∈ Finset.Icc 1 D, ‖a d‖)*(∑ r ∈ Finset.Icc 1 R, ‖b r‖)*G := by
+private theorem divisor_fourier_expansion (A B D R : ℕ) (a b : ℕ → ℂ) (ξ : ℂ) :
+    (∑ i ∈ Finset.range B, ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)) =
+      ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*(∑ i ∈ Finset.range B, divisorPhase d r ξ (A+i)) := by
   let cell := fun i d r : ℕ => if d ∣ A+i ∧ r ∣ A+i+2 then ξ^(A+i) else 0
   have hsplit (i : ℕ) : ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2) =
       ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*cell i d r := by
@@ -3632,7 +3631,13 @@ theorem low_divisor_fourier (A B D R : ℕ) (a b : ℕ → ℂ) (ξ : ℂ) (hn :
     intro d _
     rw [Finset.sum_comm]
     simp only [Finset.mul_sum]
-  rw [he]
+  exact he
+
+theorem low_divisor_fourier (A B D R : ℕ) (a b : ℕ → ℂ) (ξ : ℂ) (hn : ‖ξ‖=1)
+    (G : ℝ) (hg : geomBound D R ξ G) :
+    ‖∑ i ∈ Finset.range B, ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)‖ ≤
+       (∑ d ∈ Finset.Icc 1 D, ‖a d‖)*(∑ r ∈ Finset.Icc 1 R, ‖b r‖)*G := by
+  rw [divisor_fourier_expansion]
   calc
     _ ≤ ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, ‖a d‖*‖b r‖*G := by
       refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun d dd => ?_)
@@ -5131,5 +5136,372 @@ theorem chen_shifted_divisor_band (L N z y D R U t : ℕ) (x : ℚ) (θ : ℝ)
   have h := mul_le_mul_of_nonneg_right (hf.trans (mul_le_mul_of_nonneg_right hR (fullLambdaBudget_nonneg ..))) (Nat.cast_nonneg t (α:=ℝ))
   have hs := fullLambdaBudget_scale L U t ht ht5 hU
   linarith only [h,mul_le_mul_of_nonneg_left hs (show (0:ℝ)≤((R-D:ℕ):ℝ)*121 by positivity)]
+
+section
+open OAI.Problem337
+
+private noncomputable def rowCap (B : ℕ) (θ : ℝ) (l : ℕ) : ℝ :=
+  RationalPhaseSpacing.truncatedInv ((B:ℝ)/l) (RationalPhaseSpacing.intDistance (θ*l)) + 1
+
+private theorem rowCap_nonneg (B : ℕ) (θ : ℝ) (l : ℕ) : 0 ≤ rowCap B θ l := by
+  exact add_nonneg (RationalPhaseSpacing.truncatedInv_nonneg (by positivity) (RationalPhaseSpacing.intDistance_nonneg _)) zero_le_one
+
+private theorem effective_cell (A B d r : ℕ) (hd : 0<d) (hr : 0<r) (θ : ℝ) :
+    ‖∑ i ∈ Finset.range B, divisorPhase d r (RealPhase.phase θ) (A+i)‖ ≤
+      if d.gcd r ∣ 2 then rowCap B θ (d.lcm r) else 0 := by
+  by_cases hc : d.gcd r ∣ 2
+  · simp only [hc,↓reduceIte]
+    apply (divisor_pair_fourier A B d r hd hr _ (RealPhase.norm_phase θ)).trans
+    apply add_le_add_left
+    let l := d.lcm r
+    have he (j : ℕ) : ((RealPhase.phase θ)^l)^j = RealPhase.phase ((j:ℝ)*(θ*l)) := by
+      rw [←RealPhase.phase_nat_mul,←RealPhase.phase_nat_mul]
+      congr 1
+      ring
+    change ‖∑ j ∈ Finset.range (B/l), ((RealPhase.phase θ)^l)^j‖ ≤ RationalPhaseSpacing.truncatedInv ((B:ℝ)/l) (RationalPhaseSpacing.intDistance (θ*l))
+    simp_rw [he]
+    exact (RealPhase.norm_sum_phase_le_envelope _ _).trans
+      (RealTypeI.geometric_envelope_le_truncated_real _ _ _ Nat.cast_div_le)
+  · have hnone (i : ℕ) : ¬(d ∣ A+i ∧ r ∣ A+i+2) := by
+      rintro ⟨h₁,h₂⟩
+      exact hc ((Nat.dvd_add_right ((Nat.gcd_dvd_left d r).trans h₁)).mp ((Nat.gcd_dvd_right d r).trans h₂))
+    simp [divisorPhase,hnone,hc]
+
+-- For each fixed d, at most two compatible r lead to the same lcm, since their gcd divides two.
+private theorem sum_compatible_rows (d R M : ℕ) (hd : 0<d) (hM : d*R≤M)
+    (C : ℕ → ℝ) (hC : ∀ l, 0≤C l) :
+    (∑ r ∈ Finset.Icc 1 R, if d.gcd r ∣ 2 then C (d.lcm r) else 0) ≤
+      2*∑ l ∈ Finset.Ioc 0 M, C l := by
+  classical
+  let S := (Finset.Icc 1 R).filter (fun r => d.gcd r ∣ 2)
+  let f (r : ℕ) := (d.gcd r,d.lcm r)
+  have hi : Set.InjOn f (S:Set ℕ) := by
+    intro i _ j _ h
+    have h₁ := congrArg Prod.fst h
+    have h₂ := congrArg Prod.snd h
+    change d.gcd i=d.gcd j at h₁
+    change d.lcm i=d.lcm j at h₂
+    exact Nat.eq_of_mul_eq_mul_left hd ((Nat.gcd_mul_lcm d i).symm.trans ((congrArg₂ (·*·) h₁ h₂).trans (Nat.gcd_mul_lcm d j)))
+  have hin : S.image f ⊆ (Finset.Icc 1 2) ×ˢ (Finset.Ioc 0 M) := by
+    apply Finset.image_subset_iff.mpr
+    intro r hr
+    obtain ⟨hr,hg⟩ := Finset.mem_filter.mp hr
+    obtain ⟨hr₀,hrR⟩ := Finset.mem_Icc.mp hr
+    exact Finset.mem_product.mpr ⟨Finset.mem_Icc.mpr ⟨Nat.gcd_pos_of_pos_left r hd,Nat.le_of_dvd (by decide) hg⟩,
+      Finset.mem_Ioc.mpr ⟨Nat.lcm_pos hd hr₀,(Nat.lcm_le_mul hd hr₀).trans ((Nat.mul_le_mul_left d hrR).trans hM)⟩⟩
+  rw [←Finset.sum_filter]
+  change (∑ r ∈ S, C (f r).2) ≤ _
+  rw [←Finset.sum_image (f := fun p : ℕ × ℕ => C p.2) hi]
+  refine (Finset.sum_le_sum_of_subset_of_nonneg hin (fun l _ _ => hC l.2)).trans_eq ?_
+  rw [Finset.sum_product]
+  simp [Nat.card_Icc]
+
+private theorem rowCap_sum (B M q : ℕ) (θ : ℝ) (a : ℤ) (hq : 0<q) (hqB : q≤B) (hM : M≤B)
+    (ha : IsCoprime a (q:ℤ)) (hθ : |θ-(a:ℝ)/q|≤1/(q:ℝ)^2) :
+    (∑ l ∈ Finset.Ioc 0 M, rowCap B θ l) ≤
+      8*((B:ℝ)/q+M+q)*(1+Real.log (2*(B:ℝ)))+M := by
+  simp only [rowCap,Finset.sum_add_distrib,Finset.sum_const,Nat.card_Ioc,Nat.sub_zero,nsmul_eq_mul,mul_one]
+  apply add_le_add_left
+  apply (VaughanHyperbolic.sum_variable_reciprocal_Ioc_le θ a q hq ha hθ B M).trans
+  simpa only [min_eq_left hM] using VaughanHyperbolic.hyperbolicCost_min_le B M q (hq.trans_le hqB) hq hqB
+
+private theorem rowCap_mono {k B : ℕ} (hk : k≤B) (θ : ℝ) (l : ℕ) :
+    rowCap k θ l ≤ rowCap B θ l := by
+  have h := div_le_div_of_nonneg_right (show (k:ℝ)≤B by exact_mod_cast hk) (Nat.cast_nonneg l (α:=ℝ))
+  unfold rowCap RationalPhaseSpacing.truncatedInv
+  split
+  · exact add_le_add_left h 1
+  · exact add_le_add_left (min_le_min_right _ h) 1
+
+private noncomputable def cellBudget (B D R q : ℕ) : ℝ :=
+  8*((B:ℝ)/q+(D*R:ℕ)+q)*(1+Real.log (2*(B:ℝ)))+(D*R:ℕ)
+
+private theorem broad_divisor_sum (A k B D R q : ℕ) (a b : ℕ → ℂ) (θ : ℝ) (u : ℤ)
+    (hk : k≤B) (hsize : D*R≤B) (hq : 0<q) (hqB : q≤B) (hu : IsCoprime u (q:ℤ))
+    (hθ : |θ-(u:ℝ)/q|≤1/(q:ℝ)^2) (V : ℝ) (hV : 0≤V) (hb : ∀ r ∈ Finset.Icc 1 R, ‖b r‖≤V) :
+    ‖∑ i ∈ Finset.range k, (RealPhase.phase θ)^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)‖ ≤
+    (∑ d ∈ Finset.Icc 1 D, ‖a d‖)*(V*(2*cellBudget B D R q)) := by
+  let ξ := RealPhase.phase θ
+  let F (d r : ℕ) := ∑ i ∈ Finset.range k, divisorPhase d r ξ (A+i)
+  have hr (d : ℕ) (hd : d ∈ Finset.Icc 1 D) :
+      (∑ r ∈ Finset.Icc 1 R, ‖b r‖*‖F d r‖) ≤ V*(2*cellBudget B D R q) := by
+    let C := rowCap B θ
+    have hsum := sum_compatible_rows d R (D*R) (Finset.mem_Icc.mp hd).1
+      (Nat.mul_le_mul_right _ (Finset.mem_Icc.mp hd).2) C (rowCap_nonneg B θ)
+    have hbudget := rowCap_sum B (D*R) q θ u hq hqB hsize hu hθ
+    have hbound (r : ℕ) (hr : r ∈ Finset.Icc 1 R) : ‖F d r‖ ≤ if d.gcd r ∣ 2 then C (d.lcm r) else 0 := by
+      refine (effective_cell A k d r (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1 θ).trans ?_
+      split
+      · exact rowCap_mono hk _ _
+      · rfl
+    have hs := Finset.sum_le_sum (fun r hr => mul_le_mul (hb r hr) (hbound r hr) (norm_nonneg _) hV)
+    rw [←Finset.mul_sum] at hs
+    exact hs.trans (mul_le_mul_of_nonneg_left (hsum.trans (mul_le_mul_of_nonneg_left hbudget (by norm_num))) hV)
+  rw [divisor_fourier_expansion]
+  refine (norm_sum_le _ _).trans ?_
+  rw [Finset.sum_mul]
+  apply Finset.sum_le_sum
+  intro d hd
+  apply (norm_sum_le _ _).trans
+  simp only [norm_mul,mul_assoc]
+  rw [←Finset.mul_sum]
+  exact mul_le_mul_of_nonneg_left (hr d hd) (norm_nonneg _)
+
+-- The length B sets the error even when the summands start much farther out.
+theorem chen_wide_shift_box (A B N z y D R q : ℕ) (θ : ℝ) (u : ℤ)
+    (hA : 2≤A) (hsize : D*R≤B) (hq : 0<q) (hqB : q≤B) (hu : IsCoprime u (q:ℤ))
+    (hθ : |θ-(u:ℝ)/q|≤1/(q:ℝ)^2) (hRN : R≤N) (hcut : N<(z+1)^11) :
+    ‖∑ i ∈ Finset.range B, (RealPhase.phase θ)^(A+i)*analyticPrefix D R (A+i) N z y‖ ≤
+      (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log D)*(242*cellBudget B D R q) := by
+  let ξ := RealPhase.phase θ
+  let a := fun d => (lambdaDiv D d:ℂ)
+  let b := fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)
+  let f := fun i : ℕ => ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)
+  let v := fun i : ℕ => (Real.log ((A+i:ℕ):ℝ))⁻¹
+  have hb (r : ℕ) (hr : r ∈ Finset.Icc 1 R) : ‖b r‖≤121 := by
+    simpa only [b,Complex.norm_real,Real.norm_eq_abs] using
+      chen_coefficient_bounded N z y r (Finset.mem_Icc.mp hr).1 ((Finset.mem_Icc.mp hr).2.trans hRN) hcut
+  have hC : 0≤cellBudget B D R q := by
+    have hB₁ : (1:ℝ)≤B := by exact_mod_cast hq.trans_le hqB
+    have hle : (1:ℝ)≤2*(B:ℝ) := by linarith only [hB₁]
+    have hlog := Real.log_nonneg hle
+    unfold cellBudget; positivity
+  have hpre (k : ℕ) (hk : k≤B) : ‖∑ i ∈ Finset.range k, f i‖ ≤ ((D:ℝ)*Real.log D)*(242*cellBudget B D R q) := by
+    have h := broad_divisor_sum A k B D R q a b θ u hk hsize hq hqB hu hθ 121 (by norm_num) hb
+    have hd : (∑ d ∈ Finset.Icc 1 D, ‖a d‖) ≤ (D:ℝ)*Real.log D := by
+      simpa only [a,Complex.norm_real,Real.norm_eq_abs] using norm_lambdaDiv_bank D
+    refine h.trans ?_
+    rw [show 121*(2*cellBudget B D R q)=242*cellBudget B D R q by ring]
+    exact mul_le_mul_of_nonneg_right hd (by positivity)
+  have hlog (i : ℕ) : 0<Real.log ((A+i:ℕ):ℝ) := Real.log_pos (by exact_mod_cast (show 1<A+i by omega))
+  have h := abel_prefix f v _ B hpre (fun i => inv_nonneg.mpr (hlog i).le)
+    (fun i => inv_anti₀ (hlog i) (Real.log_le_log (by positivity) (by exact_mod_cast (show A+i≤A+(i+1) by omega))))
+  have he (i : ℕ) : (RealPhase.phase θ)^(A+i)*analyticPrefix D R (A+i) N z y = (v i:ℂ)*f i := by
+    dsimp only [analyticPrefix,v,f,a,b,ξ]; ring
+  simp_rw [he]
+  simpa only [v,Nat.add_zero,mul_assoc] using h
+
+-- Here r can run up to B divided by the cube of s when the prime divisor cutoff is s.
+theorem chen_wide_shift_saving (A B N z y D R q s : ℕ) (θ : ℝ) (u : ℤ)
+    (hA : 2≤A) (hs : 0< s) (hD : D≤ s) (hDA : D≤A) (hscale : D*R*s^2≤B)
+    (hq₁ : s^2≤q) (hq₂ : q*s^2≤B) (hu : IsCoprime u (q:ℤ)) (hθ : |θ-(u:ℝ)/q|≤1/(q:ℝ)^2)
+    (hRN : R≤N) (hcut : N<(z+1)^11) :
+    ‖∑ i ∈ Finset.range B, (RealPhase.phase θ)^(A+i)*analyticPrefix D R (A+i) N z y‖*(s:ℝ) ≤
+      6050*(B:ℝ)*(1+Real.log (2*(B:ℝ))) := by
+  have hs2 : 0< s^2 := pow_pos hs _
+  have hsize := (Nat.le_mul_of_pos_right (D*R) hs2).trans hscale
+  have hqB := (Nat.le_mul_of_pos_right q hs2).trans hq₂
+  have hq := hs2.trans_le hq₁
+  have h := chen_wide_shift_box A B N z y D R q θ u hA hsize hq hqB hu hθ hRN hcut
+  let L := 1+Real.log (2*(B:ℝ))
+  let M := ((D*R:ℕ):ℝ)
+  have hL : 1≤L := by
+    have hb : (1:ℝ)≤B := by exact_mod_cast hq.trans_le hqB
+    exact le_add_of_nonneg_right (Real.log_nonneg (by linarith))
+  have hlogA : 0<Real.log (A:ℝ) := Real.log_pos (by exact_mod_cast (show 1<A by omega))
+  have hDa : Real.log (D:ℝ) ≤ Real.log A := by
+    by_cases hd : D=0
+    · simp [hd,hlogA.le]
+    · exact Real.log_le_log (by exact_mod_cast Nat.pos_of_ne_zero hd) (by exact_mod_cast hDA)
+  have hweight : (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log D) ≤ s := by
+    calc
+      _ ≤ (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log A) := by gcongr
+      _ = D := by field_simp [hlogA.ne']
+      _ ≤ s := by exact_mod_cast hD
+  have hM : M*(s:ℝ)^2 ≤ B := by dsimp only [M]; exact_mod_cast hscale
+  have hq₂' : (q:ℝ)*(s:ℝ)^2 ≤ B := by exact_mod_cast hq₂
+  have hq₁' : (s:ℝ)^2 ≤ (q:ℝ) := by exact_mod_cast hq₁
+  have hfrac : ((B:ℝ)/q)*(s:ℝ)^2 ≤ B := by
+    calc
+      _ ≤ ((B:ℝ)/q)*q := mul_le_mul_of_nonneg_left hq₁' (by positivity)
+      _ = B := div_mul_cancel₀ _ (by exact_mod_cast hq.ne')
+  have hsum : ((B:ℝ)/q+M+q)*(s:ℝ)^2 ≤ 3*B := by linarith only [hfrac,hM,hq₂']
+  have hC : 0≤cellBudget B D R q := by
+    change 0≤8*((B:ℝ)/q+M+q)*L+M
+    have hl : 0≤L := zero_le_one.trans hL
+    dsimp only [M]; positivity
+  have hbudget : cellBudget B D R q * (s:ℝ)^2 ≤ 25*(B:ℝ)*L := by
+    change (8*((B:ℝ)/q+M+q)*L+M)*(s:ℝ)^2 ≤ _
+    linarith only [mul_le_mul_of_nonneg_right hsum (show 0≤8*L by linarith only [hL]),hM,
+      mul_le_mul_of_nonneg_left hL (Nat.cast_nonneg B)]
+  have hmain := h.trans (mul_le_mul_of_nonneg_right hweight (show 0≤242*cellBudget B D R q by positivity))
+  linarith only [mul_le_mul_of_nonneg_right hmain (Nat.cast_nonneg s),hbudget]
+
+private theorem grid_phase {J : ℕ} [NeZero J] (k : ZMod J) :
+    ZMod.stdAddChar k = RealPhase.phase ((k.val:ℝ)/J) := by
+  rw [ZMod.stdAddChar_apply,ZMod.toCircle_apply]
+  unfold RealPhase.phase
+  congr 1
+  push_cast
+  ring
+
+private theorem phase_close_integer (x : ℝ) (a : ℤ) :
+    ‖RealPhase.phase x-1‖ ≤ (2*Real.pi)*|x-(a:ℝ)| := by
+  have hi : RealPhase.phase (a:ℝ)=1 := by
+    unfold RealPhase.phase
+    convert Complex.exp_int_mul_two_pi_mul_I a using 2
+    push_cast
+    ring
+  have he : RealPhase.phase x = RealPhase.phase (x-a) := by
+    calc
+      _ = RealPhase.phase ((x-a)+a) := by rw [sub_add_cancel]
+      _ = _ := by rw [RealPhase.phase_add,hi,mul_one]
+  rw [he]
+  apply (Real.norm_exp_I_mul_ofReal_sub_one_le (x := (2*Real.pi)*(x-a))).trans
+  rw [Real.norm_eq_abs,abs_mul,abs_of_nonneg (by positivity : 0 ≤ 2*Real.pi)]
+
+private theorem dirichlet_grid_minor (J s T : ℕ) [NeZero J] (hT : 0<T) (k : ZMod J)
+    (hk : k ∈ minorGrid J s s (2*T)) :
+    let θ := ((-k).val:ℝ)/J
+    ∃ q : ℕ, ∃ u : ℤ, s^2 < q ∧ q≤16*T ∧ IsCoprime u (q:ℤ) ∧ |θ-u/(q:ℝ)| ≤ 1/(q:ℝ)^2 := by
+  intro θ
+  let M := 16*T
+  have hM : 0<M := by dsimp [M]; omega
+  obtain ⟨x,hx,hq⟩ := Real.exists_rat_abs_sub_le_and_den_le θ hM
+  have hq₀ : (0:ℝ)<x.den := by exact_mod_cast x.den_pos
+  have hM' : (0:ℝ)<(M:ℝ)+1 := by positivity
+  have hh : |θ*x.den-x.num| ≤ 1/((M:ℝ)+1) := by
+    have he : θ*x.den-x.num = (θ-(x:ℝ))*x.den := by rw [Rat.cast_def x,sub_mul,div_mul_cancel₀ _ hq₀.ne']
+    rw [he,abs_mul,abs_of_pos hq₀]
+    apply (mul_le_mul_of_nonneg_right hx hq₀.le).trans_eq
+    field_simp
+  have hlarge : s^2 < x.den := by
+    by_contra! hle
+    have hmem : x.den ∈ Finset.Icc 1 (s*s) := Finset.mem_Icc.mpr ⟨x.den_pos,by simpa only [sq] using hle⟩
+    have hsep := grid_separation hk x.den hmem
+    rw [grid_phase,←RealPhase.phase_nat_mul] at hsep
+    change (((2*T:ℕ):ℝ))⁻¹ ≤ ‖RealPhase.phase ((x.den:ℝ)*θ)-1‖ at hsep
+    rw [mul_comm (x.den:ℝ) θ] at hsep
+    have hclose := (phase_close_integer (θ*x.den) x.num).trans (mul_le_mul_of_nonneg_left hh (by positivity))
+    have hT' : (0:ℝ)<T := by exact_mod_cast hT
+    have hsmall : (2*Real.pi)*(1/((M:ℝ)+1)) < (((2*T:ℕ):ℝ))⁻¹ := by
+      push_cast
+      rw [mul_one_div,inv_eq_one_div,div_lt_div_iff₀ hM' (by positivity)]
+      dsimp [M]; push_cast
+      nlinarith only [mul_lt_mul_of_pos_right Real.pi_lt_four hT',hT']
+    exact (not_lt_of_ge (hsep.trans hclose)) hsmall
+  refine ⟨x.den,x.num,hlarge,hq,x.isCoprime_num_den,?_⟩
+  rw [←Rat.cast_def x]
+  refine hx.trans (one_div_le_one_div_of_le (by positivity) ?_)
+  rw [sq]
+  exact mul_le_mul_of_nonneg_right (by exact_mod_cast hq.trans (Nat.le_succ M)) hq₀.le
+
+private def targetConvolution {J : ℕ} [NeZero J] (u v : ZMod J → ℂ) (m : ZMod J) : ℂ :=
+  ∑ a, u a*v (m-a)
+
+private theorem target_dft {J : ℕ} [NeZero J] (u v : ZMod J → ℂ) (k : ZMod J) :
+    ZMod.dft (targetConvolution u v) k = ZMod.dft u k*ZMod.dft v k := by
+  classical
+  simp only [ZMod.dft_apply,smul_eq_mul,targetConvolution]
+  calc
+    _ = ∑ a, ∑ m : ZMod J, ZMod.stdAddChar (-(m*k))*(u a*v (m-a)) := by
+      simp only [Finset.mul_sum]
+      rw [Finset.sum_comm]
+    _ = ∑ a, ∑ b : ZMod J, (ZMod.stdAddChar (-(a*k))*u a)*(ZMod.stdAddChar (-(b*k))*v b) := by
+      apply Finset.sum_congr rfl
+      intro a _
+      let H (m : ZMod J) := ZMod.stdAddChar (-(m*k))*(u a*v (m-a))
+      change (∑ m, H m)=_
+      rw [←Equiv.sum_comp (Equiv.addLeft a) H]
+      apply Finset.sum_congr rfl
+      intro b _
+      change ZMod.stdAddChar (-((a+b)*k))*(u a*v (a+b-a)) = _
+      simp only [add_sub_cancel_left,add_mul,neg_add_rev,AddChar.map_add_eq_mul]
+      ring
+    _ = _ := by simp only [Finset.sum_mul,Finset.mul_sum]; rw [Finset.sum_comm]
+
+private theorem minor_target_count {J : ℕ} [NeZero J] (K : Finset (ZMod J)) (u v : ZMod J → ℂ)
+    (s T : ℝ) (hs : 0< s) (hT : 0<T) (hhat : ∀ k ∈ K, ‖ZMod.dft u k‖*s^2≤T) :
+    let F := targetConvolution (freqPart K u) v
+    let bad := Finset.univ.filter (fun m => T<‖F m‖*s)
+    (bad.card:ℝ)*s^2 ≤ ∑ n, ‖v n‖^2 := by
+  classical
+  intro F bad
+  have he (k : ZMod J) : ‖ZMod.dft F k‖^2*s^4 ≤ T^2*‖ZMod.dft v k‖^2 := by
+    change ‖ZMod.dft (targetConvolution (freqPart K u) v) k‖^2*_ ≤ _
+    rw [target_dft]
+    have hf : ZMod.dft (freqPart K u) k = if k∈K then ZMod.dft u k else 0 :=
+      congrFun (ZMod.dft.apply_symm_apply _) k
+    rw [hf]
+    by_cases hk : k∈K
+    · simp only [hk,↓reduceIte,norm_mul]
+      have hsq := pow_le_pow_left₀ (mul_nonneg (norm_nonneg _) (sq_nonneg s)) (hhat k hk) 2
+      linarith only [mul_le_mul_of_nonneg_right hsq (sq_nonneg ‖ZMod.dft v k‖)]
+    · simp only [hk,↓reduceIte,zero_mul,norm_zero,zero_pow (by decide : 2≠0)]
+      exact mul_nonneg (sq_nonneg _) (sq_nonneg _)
+  have hsum := Finset.sum_le_sum (s := Finset.univ) (fun k _ => he k)
+  rw [←Finset.sum_mul,←Finset.mul_sum,cycle_parseval,cycle_parseval] at hsum
+  have hE : (∑ n, ‖F n‖^2)*s^4 ≤ T^2*∑ n, ‖v n‖^2 := by
+    apply le_of_mul_le_mul_left (a:=(J:ℝ)) _ (by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne J))
+    linarith only [hsum]
+  have hlarge (m : ZMod J) (hm : m∈bad) : T^2 ≤ ‖F m‖^2*s^2 := by
+    simpa only [mul_pow] using pow_le_pow_left₀ hT.le (Finset.mem_filter.mp hm).2.le 2
+  have hc := Finset.sum_le_sum hlarge
+  simp only [Finset.sum_const,nsmul_eq_mul,←Finset.sum_mul] at hc
+  have hsub := Finset.sum_le_univ_sum_of_nonneg (s := bad) (fun m : ZMod J => sq_nonneg ‖F m‖)
+  apply le_of_mul_le_mul_left (a:=T^2) _ (sq_pos_of_pos hT)
+  linarith only [mul_le_mul_of_nonneg_right hc (sq_nonneg s),mul_le_mul_of_nonneg_right hsub (show 0≤ s^4 by positivity),hE]
+
+-- On every translated box the broad truncated sum has a power-saving exceptional
+-- set after its major frequencies have been removed, even with an arbitrary companion.
+theorem chen_minor_target_exceptions (J A B N z y D R t : ℕ) [NeZero J] (v : ZMod J → ℂ)
+    (hA : 2≤A) (ht : 0<t) (hD : D≤t^2) (hDA : D≤A) (hscale : D*R*(t^2)^2≤B) (hwidth : 64*(t^2)^5≤B)
+    (hBJ : B≤J) (hRN : R≤N) (hcut : N<(z+1)^11) (hv : (∑ n, ‖v n‖^2)≤B) :
+    let s := t^2
+    let K := minorGrid J s s (2*(4*s^3))
+    let w := boxOnCycle J A B (fun m => analyticPrefix D R m N z y)
+    let full := boxOnCycle J A B (fun m => ((normalizedLambda m*shiftedChenWeight N z y m:ℝ):ℂ))
+    let residual (n : ZMod J) := full n-w n+freqPart Kᶜ w n
+    let F (m : ZMod J) := targetConvolution full v m-targetConvolution residual v m
+    let bad := Finset.univ.filter (fun m => 6050*(B:ℝ)*(1+Real.log (2*(B:ℝ)))<‖F m‖*(t:ℝ))
+    (Kᶜ.card:ℝ)*(s:ℝ) ≤ J ∧ (bad.card:ℝ)*(t:ℝ)^2 ≤ B := by
+  classical
+  intro s K w full residual F bad
+  let T := 4*s^3
+  let C := 6050*(B:ℝ)*(1+Real.log (2*(B:ℝ)))
+  have hs : 0< s := pow_pos ht 2
+  have hT : 0<T := by dsimp [T]; positivity
+  have hB : 0<B := (show 0<64*s^5 by positivity).trans_le hwidth
+  have hwidth' : s*s*T≤J := by
+    have h : s*s*T = 4*s^5 := by dsimp [T]; ring
+    rw [h]; exact (Nat.mul_le_mul_right _ (by decide : 4≤64)).trans (hwidth.trans hBJ)
+  have hK := major_grid_count J s s T hT hwidth'
+  have hcard : (Kᶜ.card:ℝ)*s ≤ J := by
+    change (Kᶜ.card:ℝ)*(T:ℝ)≤4*(s*s:ℕ)*(J:ℝ) at hK
+    dsimp only [T] at hK
+    push_cast at hK
+    apply le_of_mul_le_mul_left (a:=4*(s:ℝ)^2) _ (by positivity)
+    linarith only [hK]
+  have hhat (k : ZMod J) (hk : k∈K) : ‖ZMod.dft w k‖*(t:ℝ)^2 ≤ C := by
+    obtain ⟨q,u,hq,hq',hu,hθ⟩ := dirichlet_grid_minor J s T hT k hk
+    have huu : q*s^2≤B := by
+      have hh := Nat.mul_le_mul_right (s^2) hq'
+      exact hh.trans ((show 16*T*s^2=64*s^5 by dsimp [T]; ring).le.trans hwidth)
+    have h := chen_wide_shift_saving A B N z y D R q s (((-k).val:ℝ)/J) u
+      hA hs hD hDA hscale hq.le huu hu hθ hRN hcut
+    change ‖ZMod.dft (boxOnCycle J A B _) k‖*(t:ℝ)^2 ≤ C
+    rw [box_dft,grid_phase]
+    simpa only [s,Nat.cast_pow,C] using h
+  have hC : 0<C := by
+    have hB' : (1:ℝ)≤B := by exact_mod_cast hB
+    have hlog := Real.log_nonneg (by linarith only [hB'] : 1≤2*(B:ℝ))
+    dsimp [C]; positivity
+  have hF : F = targetConvolution (freqPart K w) v := by
+    funext m
+    dsimp only [F,targetConvolution]
+    rw [←Finset.sum_sub_distrib]
+    apply Finset.sum_congr rfl
+    intro n _
+    have hh := congrFun (freqPart_add_compl K w) n
+    change freqPart K w n+freqPart Kᶜ w n=w n at hh
+    dsimp only [residual]
+    rw [←hh]
+    ring
+  refine ⟨hcard,?_⟩
+  change ((Finset.univ.filter (fun m => C<‖F m‖*(t:ℝ))).card:ℝ)*(t:ℝ)^2 ≤ B
+  rw [hF]
+  exact (minor_target_count K w v t C (by exact_mod_cast ht) hC hhat).trans hv
+
+end
 
 end Conjectures.Goldbach.ChenWindow
