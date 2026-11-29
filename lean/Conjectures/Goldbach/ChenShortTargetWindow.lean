@@ -9813,7 +9813,7 @@ theorem chen_short_window_spectral_deficit : ∃ T : ℕ, ∀ X H : ℕ,
     ∃ S : Finset (ZMod J), (S.card:ℝ) ≤ (U:ℝ)^(1/4:ℝ) ∧
       let off := freqPart (S.biUnion (frequencyBand K) \ keep) (targetConvolution f f)
       let E := (exceptions X H).filter (fun n : ℕ =>
-        (sixthTerm J U n).re < ((sixthTerm J U n).re+(off (n:ZMod J)).re)*(U:ℝ)^(1/64:ℝ))
+        (sixthTerm J U n).re < ‖sixthTerm J U n+off (n:ZMod J)‖*(U:ℝ)^(1/64:ℝ))
       (E.card:ℝ)*(U:ℝ)^(1/8:ℝ) ≤ 384*H := by
   classical
   obtain ⟨c,hc,h⟩ := chen_dyadic_sixth_harmonics
@@ -9869,11 +9869,11 @@ theorem chen_short_window_spectral_deficit : ∃ T : ℕ, ∀ X H : ℕ,
     have hoff : P (n:ZMod J)-sixthTerm J U n=off (n:ZMod J) := by
       rw [←sixthTerm_exact h6 U n]
       exact congrFun (freqPart_union_sub (S.biUnion (frequencyBand K)) keep (targetConvolution f f)) (n:ZMod J)
-    change (sixthTerm J U n).re < ((sixthTerm J U n).re+(off (n:ZMod J)).re)*(U:ℝ)^(1/64:ℝ) at hdef
-    have hclean (r t : ℝ) : r+(t-r)=t := by ring
-    rw [←hoff,Complex.sub_re,hclean] at hdef
+    change (sixthTerm J U n).re < ‖sixthTerm J U n+off (n:ZMod J)‖*(U:ℝ)^(1/64:ℝ) at hdef
+    have hclean (r t : ℂ) : r+(t-r)=t := by ring
+    rw [←hoff,hclean] at hdef
     have hLpos : 0<L := by dsimp only [L]; exact pow_pos (Real.log_pos (by exact_mod_cast (show 1<U by omega))) _
-    have hv := mul_le_mul_of_nonneg_right ((Complex.re_le_norm _).trans hbound)
+    have hv := mul_le_mul_of_nonneg_right hbound
       (show 0≤L*(U:ℝ)^(1/64:ℝ) by positivity)
     rw [hj] at hv
     linarith only [mul_lt_mul_of_pos_right hdef hLpos,hlarge,hv,herr,mul_pos ha hup]
