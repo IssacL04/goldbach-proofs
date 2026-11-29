@@ -922,4 +922,259 @@ theorem chen_model_comparison {N z y : ℕ} (hcut : N < (z + 1) * y ^ 3) (hz : 0
     (∑ p ∈ P, A p * A (n-p)) + (1 + L) * ((N / z : ℕ) : ℝ)
   linarith only [hsums, hf.trans hsize, mul_le_mul_of_nonneg_left (hr.trans hsize) hL]
 
+-- Shift the summation variable by U so every translate has full support.
+private def shiftedRow (U : ℕ) (u : ℕ → ℝ) (n j : ℕ) : ℝ :=
+  if n ≤ j ∧ j ≤ n + U then u (n + U - j) else 0
+
+private def shiftedInput (U : ℕ) (v : ℕ → ℝ) (j : ℕ) : ℝ :=
+  if U ≤ j then v (j - U) else 0
+
+def lagSum (U : ℕ) (u : ℕ → ℝ) (d : ℕ) : ℝ :=
+  ∑ q ∈ Finset.range (U - d + 1), u q * u (q + d)
+
+private theorem sum_shifted_weight {n U : ℕ} (hn : n ≤ U) (v u : ℕ → ℝ) :
+    ∑ j ∈ Finset.range (2 * U + 1), shiftedInput U v j * shiftedRow U u n j =
+      mixedWeight v u n := by
+  let I := Finset.Icc U (U+n)
+  have sub : I ⊆ Finset.range (2*U+1) := by
+    intro j hj
+    obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+    exact Finset.mem_range.mpr (by omega)
+  rw [← Finset.sum_subset sub]
+  · apply Finset.sum_nbij' (fun j => j-U) (fun p => U+p)
+    · intro j hj
+      obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+      exact Finset.mem_range.mpr (by omega)
+    · intro p hp
+      have := Finset.mem_range.mp hp
+      exact Finset.mem_Icc.mpr ⟨by omega, by omega⟩
+    · intro j hj
+      obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+      omega
+    · intro p _
+      omega
+    · intro j hj
+      obtain ⟨hl,hu⟩ := Finset.mem_Icc.mp hj
+      simp only [shiftedInput, shiftedRow, hl, show n ≤ j ∧ j ≤ n + U by omega, and_self, ↓reduceIte]
+      rw [show n+U-j = n-(j-U) by omega]
+  · intro j _ hj
+    change j ∉ Finset.Icc U (U+n) at hj
+    simp only [Finset.mem_Icc, not_and] at hj
+    by_cases h : U ≤ j
+    · simp [shiftedRow, show ¬ (n ≤ j ∧ j ≤ n+U) by have := hj h; omega]
+    · simp [shiftedInput, h]
+
+private theorem sum_shifted_sq (U : ℕ) (v : ℕ → ℝ) :
+    ∑ j ∈ Finset.range (2*U+1), (shiftedInput U v j)^2 =
+      ∑ p ∈ Finset.range (U+1), (v p)^2 := by
+  let I := Finset.Icc U (2*U)
+  have sub : I ⊆ Finset.range (2*U+1) :=
+    fun j hj => Finset.mem_range.mpr (Nat.lt_succ_of_le (Finset.mem_Icc.mp hj).2)
+  rw [← Finset.sum_subset sub]
+  · apply Finset.sum_nbij' (fun j => j-U) (fun p => U+p)
+    · intro j hj
+      obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+      exact Finset.mem_range.mpr (by omega)
+    · intro p hp
+      have := Finset.mem_range.mp hp
+      exact Finset.mem_Icc.mpr ⟨by omega, by omega⟩
+    · intro j hj
+      obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+      omega
+    · intro p _
+      omega
+    · intro j hj
+      simp [shiftedInput, (Finset.mem_Icc.mp hj).1]
+  · intro j hj h
+    have h' : ¬ U ≤ j := fun he => h (Finset.mem_Icc.mpr ⟨he, Nat.le_of_lt_succ (Finset.mem_range.mp hj)⟩)
+    simp [shiftedInput, h']
+
+private theorem row_inner_of_le {n m U : ℕ} (h : n ≤ m) (hm : m ≤ U) (u : ℕ → ℝ) :
+    ∑ j ∈ Finset.range (2*U+1), shiftedRow U u n j * shiftedRow U u m j =
+      lagSum U u (m-n) := by
+  let I := Finset.Icc m (n+U)
+  have sub : I ⊆ Finset.range (2*U+1) := by
+    intro j hj
+    obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+    exact Finset.mem_range.mpr (by omega)
+  rw [← Finset.sum_subset sub]
+  · apply Finset.sum_nbij' (fun j => n+U-j) (fun q => n+U-q)
+    · intro j hj
+      obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+      exact Finset.mem_range.mpr (by omega)
+    · intro q hq
+      have := Finset.mem_range.mp hq
+      exact Finset.mem_Icc.mpr ⟨by omega, by omega⟩
+    · intro j hj
+      obtain ⟨_,_⟩ := Finset.mem_Icc.mp hj
+      omega
+    · intro q hq
+      have := Finset.mem_range.mp hq
+      omega
+    · intro j hj
+      obtain ⟨hl,hu⟩ := Finset.mem_Icc.mp hj
+      simp only [shiftedRow, show n ≤ j ∧ j ≤ n+U by omega, show m ≤ j ∧ j ≤ m+U by omega, and_self, ↓reduceIte]
+      rw [show m+U-j = n+U-j+(m-n) by omega]
+  · intro j _ hj
+    by_cases h' : m ≤ j
+    · have hu : ¬ j ≤ n+U := fun e => hj (Finset.mem_Icc.mpr ⟨h',e⟩)
+      simp [shiftedRow, hu]
+    · simp [shiftedRow, h']
+
+private theorem mixedWeight_comm (v u : ℕ → ℝ) (n : ℕ) :
+    mixedWeight v u n = mixedWeight u v n := by
+  unfold mixedWeight
+  apply Finset.sum_nbij' (fun j => n-j) (fun q => n-q)
+  · intro j _
+    exact Finset.mem_range.mpr (by omega)
+  · intro q _
+    exact Finset.mem_range.mpr (by omega)
+  · intro j hj
+    have := Finset.mem_range.mp hj
+    omega
+  · intro q hq
+    have := Finset.mem_range.mp hq
+    omega
+  · intro j hj
+    have := Finset.mem_range.mp hj
+    rw [show n-(n-j) = j by omega, mul_comm]
+
+private theorem sum_lag_row {X H : ℕ} (S : Finset ℕ) (hs : S ⊆ Finset.Icc X (X+H))
+    (n : ℕ) (hn : n ∈ S) (u : ℕ → ℝ) (D : ℝ) :
+    let U := X+H
+    (∑ m ∈ S, ((∑ j ∈ Finset.range (2*U+1), shiftedRow U u n j * shiftedRow U u m j) - D)) ≤
+      2 * ∑ d ∈ Finset.range (H+1), max 0 (lagSum U u d - D) := by
+  let U := X+H
+  let C := fun d => max 0 (lagSum U u d - D)
+  have hC (d : ℕ) : 0 ≤ C d := le_max_left _ _
+  obtain ⟨hnl,hnu⟩ := Finset.mem_Icc.mp (hs hn)
+  have hright (R : Finset ℕ) (hR : R ⊆ S) (hr : ∀ m ∈ R, n ≤ m) :
+      ∑ m ∈ R, C (m-n) ≤ ∑ d ∈ Finset.range (H+1), C d := by
+    let f := fun m => m-n
+    have hi : Set.InjOn f (R : Set ℕ) := by
+      intro a ha b hb he
+      have := hr a ha
+      have := hr b hb
+      change a-n = b-n at he
+      omega
+    rw [← Finset.sum_image (f := C) hi]
+    apply Finset.sum_le_sum_of_subset_of_nonneg
+    · intro d hd
+      obtain ⟨m,hm,rfl⟩ := Finset.mem_image.mp hd
+      have := (Finset.mem_Icc.mp (hs (hR hm))).2
+      exact Finset.mem_range.mpr (by dsimp [f]; omega)
+    · exact fun d _ _ => hC d
+  have hleft (R : Finset ℕ) (hR : R ⊆ S) (hr : ∀ m ∈ R, m ≤ n) :
+      ∑ m ∈ R, C (n-m) ≤ ∑ d ∈ Finset.range (H+1), C d := by
+    let f := fun m => n-m
+    have hi : Set.InjOn f (R : Set ℕ) := by
+      intro a ha b hb he
+      have := hr a ha
+      have := hr b hb
+      change n-a = n-b at he
+      omega
+    rw [← Finset.sum_image (f := C) hi]
+    apply Finset.sum_le_sum_of_subset_of_nonneg
+    · intro d hd
+      obtain ⟨m,hm,rfl⟩ := Finset.mem_image.mp hd
+      have := (Finset.mem_Icc.mp (hs (hR hm))).1
+      exact Finset.mem_range.mpr (by dsimp [f]; omega)
+    · exact fun d _ _ => hC d
+  have he := Finset.sum_filter_add_sum_filter_not S (fun m => n ≤ m)
+    (fun m => (∑ j ∈ Finset.range (2*U+1), shiftedRow U u n j * shiftedRow U u m j) - D)
+  dsimp only
+  change _ ≤ 2 * ∑ d ∈ Finset.range (H+1), C d
+  rw [← he, two_mul (∑ d ∈ Finset.range (H+1), C d)]
+  apply add_le_add
+  · refine (Finset.sum_le_sum (g := fun m => C (m-n)) ?_).trans
+      (hright _ (Finset.filter_subset _ _) (fun _ hm => (Finset.mem_filter.mp hm).2))
+    intro m hm
+    obtain ⟨hm,hle⟩ := Finset.mem_filter.mp hm
+    rw [row_inner_of_le hle (Finset.mem_Icc.mp (hs hm)).2]
+    exact le_max_right _ _
+  · refine (Finset.sum_le_sum (g := fun m => C (n-m)) ?_).trans
+      (hleft _ (Finset.filter_subset _ _) (fun _ hm => Nat.le_of_not_ge (Finset.mem_filter.mp hm).2))
+    intro m hm
+    obtain ⟨hm,hle⟩ := Finset.mem_filter.mp hm
+    simp_rw [mul_comm (shiftedRow U u n _)]
+    rw [row_inner_of_le (Nat.le_of_not_ge hle) hnu]
+    exact le_max_right _ _
+
+-- Sum over arbitrary targets in the window before applying Cauchy-Schwarz.
+theorem mixed_sum_sq_le_lags {X H : ℕ} (S : Finset ℕ) (hs : S ⊆ Finset.Icc X (X+H))
+    (v u : ℕ → ℝ) (D : ℝ) :
+    (∑ n ∈ S, mixedWeight v u n)^2 ≤
+      (∑ p ∈ Finset.range (X+H+1), (v p)^2) * S.card *
+        (S.card * D + 2 * ∑ d ∈ Finset.range (H+1), max 0 (lagSum (X+H) u d - D)) := by
+  let U := X+H
+  let J := Finset.range (2*U+1)
+  let R := shiftedRow U u
+  let V := shiftedInput U v
+  have hsum : ∑ n ∈ S, mixedWeight v u n = ∑ j ∈ J, V j * ∑ n ∈ S, R n j := by
+    simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun n hn => (sum_shifted_weight (Finset.mem_Icc.mp (hs hn)).2 v u).symm
+  have hgram : ∑ j ∈ J, (∑ n ∈ S, R n j)^2 =
+      ∑ n ∈ S, ∑ m ∈ S, ∑ j ∈ J, R n j * R m j := by
+    simp only [pow_two, Finset.sum_mul_sum]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm
+  have hh : ∑ j ∈ J, (∑ n ∈ S, R n j)^2 ≤
+      (S.card : ℝ) * (S.card * D + 2 * ∑ d ∈ Finset.range (H+1), max 0 (lagSum U u d - D)) := by
+    rw [hgram]
+    have hr (n : ℕ) (hn : n ∈ S) :
+        ∑ m ∈ S, (∑ j ∈ J, R n j * R m j) ≤
+          S.card * D + 2 * ∑ d ∈ Finset.range (H+1), max 0 (lagSum U u d - D) := by
+      have hc := sum_lag_row S hs n hn u D
+      simp only [Finset.sum_sub_distrib, Finset.sum_const, nsmul_eq_mul] at hc
+      exact (sub_le_iff_le_add.mp hc).trans_eq (add_comm _ _)
+    simpa only [Finset.sum_const, nsmul_eq_mul] using Finset.sum_le_sum hr
+  have hv : ∑ j ∈ J, (V j)^2 = ∑ p ∈ Finset.range (U+1), (v p)^2 := sum_shifted_sq U v
+  rw [hsum, mul_assoc]
+  have hill := Finset.sum_mul_sq_le_sq_mul_sq J V (fun j => ∑ n ∈ S, R n j)
+  rw [hv] at hill
+  exact hill.trans (mul_le_mul_of_nonneg_left hh (Finset.sum_nonneg fun _ _ => sq_nonneg _))
+
+-- Bound the true exceptional count by correlations of just the signed sieve error.
+theorem chen_exceptions_le_lags (X H N z y : ℕ) (M : ℕ → ℝ) (L K D : ℝ)
+    (hcut : N < (z+1)*y^3) (hz : 0 < z) (hK : 0 ≤ K)
+    (hM : ∀ p ≤ X+H, 0 ≤ M p ∧ M p ≤ L)
+    (hmain : ∀ n ∈ Finset.Icc X (X+H), n % 6 = 4 →
+      K + (1+L)*((N/z : ℕ) : ℝ) ≤ pairWeight M n) :
+    let u := fun p => chenMinorant N z y p - M p
+    let V := ∑ p ∈ Finset.range (X+H+1), (chenIndicator p+M p)^2
+    ((exceptions X H).card : ℝ)*(K^2 - V*D) ≤
+      (∑ p ∈ Finset.range (X+H+1), (chenIndicator p+M p)^2) *
+        (2*∑ d ∈ Finset.range (H+1), max 0 (lagSum (X+H) u d - D)) := by
+  classical
+  let u := fun p => chenMinorant N z y p - M p
+  let v := fun p => chenIndicator p + M p
+  let S := exceptions X H
+  have hs : S ⊆ Finset.Icc X (X+H) := Finset.filter_subset _ _
+  have hneg (n : ℕ) (hn : n ∈ S) : K ≤ -(mixedWeight v u n) := by
+    have hii := chen_model_comparison hcut hz n M L (fun p hp => hM p (hp.trans (Finset.mem_Icc.mp (hs hn)).2))
+    have hzero := pairWeight_zero_of_exception chenIndicator (fun p hp => by simp [chenIndicator, hp]) hn
+    have hbase := hmain n (hs hn) (Finset.mem_filter.mp hn).2.1
+    change pairWeight M n + mixedWeight u chenIndicator n + mixedWeight M u n ≤ _ at hii
+    rw [hzero, zero_add, mixedWeight_comm u chenIndicator] at hii
+    have heq : mixedWeight v u n = mixedWeight chenIndicator u n + mixedWeight M u n := by
+      simp [mixedWeight, v, add_mul, Finset.sum_add_distrib]
+    linarith only [hii, hbase, heq]
+  have htot : (S.card : ℝ) * K ≤ -(∑ n ∈ S, mixedWeight v u n) := by
+    simpa using Finset.sum_le_sum hneg
+  let V := ∑ p ∈ Finset.range (X+H+1), (v p)^2
+  let B := 2 * ∑ d ∈ Finset.range (H+1), max 0 (lagSum (X+H) u d - D)
+  have hadj : (∑ n ∈ S, mixedWeight v u n)^2 ≤ V * S.card * (S.card * D + B) :=
+    mixed_sum_sq_le_lags S hs v u D
+  change (S.card : ℝ)*(K^2 - V*D) ≤ V * B
+  have hsq := pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg _) hK) htot 2
+  rw [neg_sq] at hsq
+  by_cases hcard : S.card = 0
+  · have hv : 0 ≤ V := Finset.sum_nonneg (fun _ _ => sq_nonneg _)
+    have hb : 0 ≤ B := mul_nonneg (by norm_num) (Finset.sum_nonneg (fun _ _ => le_max_left _ _))
+    simpa [hcard] using mul_nonneg hv hb
+  have hcp : 0 < (S.card : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hcard
+  apply (le_of_mul_le_mul_right ?_ hcp : _ ≤ _)
+  nlinarith only [hsq.trans hadj]
+
 end Conjectures.Goldbach.ChenWindow
