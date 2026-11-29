@@ -1,6 +1,7 @@
 import Mathlib
 import Conjectures.QuadraticPrimes.LeventFiniteDftParseval
 import Conjectures.Goldbach.FareyInitialSieveLower
+import Conjectures.Goldbach.BeaumontScaledDeletionSurvival
 
 namespace Conjectures.Goldbach.ChenWindow
 
@@ -2757,6 +2758,534 @@ theorem separated_triples_in_box (A B N z y t Y u : ℕ) (hu : 0 < u) (hwidth : 
       rw [←Finset.sum_filter]
       simp [S]
     _ ≤ _ := mul_le_mul_of_nonneg_right (by exact_mod_cast hcard) hV
+
+-- A switched triple can lower the weight to zero. Only three distinct small
+-- prime divisors can make the true shifted weight strictly negative.
+private theorem triple_excess (m y : ℕ) :
+    smallPrimeCount y m + triplePenalty y m.primeFactorsList - 2 = smallPrimeCount y m - 2 := by
+  by_cases ht : triplePenalty y m.primeFactorsList = 0
+  · simp [ht]
+  have hform : ∃ a b c, m.primeFactorsList = [a,b,c] := by
+    cases hh : m.primeFactorsList with
+    | nil => simp [hh,triplePenalty] at ht
+    | cons a l =>
+      cases l with
+      | nil => simp [hh,triplePenalty] at ht
+      | cons b l =>
+        cases l with
+        | nil => simp [hh,triplePenalty] at ht
+        | cons c l =>
+          cases l with
+          | nil => exact ⟨a,b,c,rfl⟩
+          | cons e l => simp [hh,triplePenalty] at ht
+  obtain ⟨a,b,c,he⟩ := hform
+  have hsort := (Nat.primeFactorsList_sorted m).pairwise
+  rw [he] at hsort
+  have hbc : b ≤ c := (List.pairwise_cons.mp (List.pairwise_cons.mp hsort).2).1 _ (by simp)
+  have hyb : y ≤ b := by by_contra! hb; simp [he,triplePenalty,show ¬ y ≤ b by omega] at ht
+  let S := m.primeFactors.filter (fun q => q < y)
+  have hmem (q : ℕ) (hq : q ∈ S) : q=a ∧ q<y := by
+    obtain ⟨hs,hsmall⟩ := Finset.mem_filter.mp hq
+    have hm : q ∈ m.primeFactorsList := List.mem_toFinset.mp hs
+    simp only [he,List.mem_cons,List.not_mem_nil,or_false] at hm
+    exact ⟨by rcases hm with h|h|h <;> omega,hsmall⟩
+  by_cases hya : y ≤ a
+  · have hS : S=∅ := Finset.eq_empty_iff_forall_notMem.mpr fun q hq => by have := hmem q hq; omega
+    have hs : smallPrimeCount y m=0 := by change S.card=0; simp [hS]
+    simp [he,triplePenalty,hyb,hya,hs]
+  · have hS : S ⊆ {a} := fun q hq => Finset.mem_singleton.mpr (hmem q hq).1
+    have hs : smallPrimeCount y m ≤ 1 := (Finset.card_le_card hS).trans (by simp)
+    simp only [he,triplePenalty,hyb,hya,↓reduceIte]
+    omega
+
+theorem shifted_negative_mass (N z y p : ℕ) :
+    2*max 0 (-(shiftedChenWeight N z y p)) =
+      if p+2 ≤ N ∧ z < (p+2).minFac then ((smallPrimeCount y (p+2)-2:ℕ):ℝ) else 0 := by
+  unfold shiftedChenWeight
+  split <;> rename_i h
+  · rw [←triple_excess (p+2) y]
+    let a := smallPrimeCount y (p+2) + triplePenalty y (p+2).primeFactorsList
+    change 2*max 0 (-(1-(a:ℝ)/2)) = ((a-2:ℕ):ℝ)
+    by_cases ha : 2≤a
+    · have ha' : (2:ℝ) ≤ a := by exact_mod_cast ha
+      rw [max_eq_right (by linarith),Nat.cast_sub ha,Nat.cast_ofNat]; ring
+    · have h' : (a:ℝ) ≤ 2 := by exact_mod_cast (Nat.le_of_lt (Nat.lt_of_not_ge ha))
+      rw [max_eq_left (by linarith),
+          Nat.sub_eq_zero_of_le (by omega),Nat.cast_zero,mul_zero]
+  · simp
+
+private theorem excess_le_triples (k : ℕ) : k-2 ≤ k.choose 3 := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    by_cases hk : 2≤k
+    · have hp := Nat.choose_pos hk
+      rw [show (k+1).choose 3 = k.choose 2 + k.choose 3 from Nat.choose_succ_succ k 2]
+      omega
+    · omega
+
+private def smallTriples (z y : ℕ) : Finset (Finset ℕ) :=
+  ((Nat.primesLE y).filter (fun p => z<p ∧ p<y)).powersetCard 3
+
+private theorem negative_triple_witnesses (N z y p : ℕ) :
+    2*max 0 (-(shiftedChenWeight N z y p)) ≤
+      ∑ T ∈ smallTriples z y, (if p+2 ≤ N ∧ (∏ d ∈ T, d) ∣ p+2 then (1:ℝ) else 0) := by
+  classical
+  rw [shifted_negative_mass]
+  split <;> rename_i h
+  · let m := p+2
+    have hm : 0 < m := by dsimp [m]; omega
+    let S := m.primeFactors.filter (fun d => d<y)
+    have hsub : S.powersetCard 3 ⊆ (smallTriples z y).filter (fun T => m ≤ N ∧ (∏ d ∈ T, d) ∣ m) := by
+      intro T hT
+      obtain ⟨hTS,hthree⟩ := Finset.mem_powersetCard.mp hT
+      have hpr (d : ℕ) (hd : d ∈ T) : d ∈ m.primeFactors := (Finset.mem_filter.mp (hTS hd)).1
+      have hnum : (∏ d ∈ T, d) ∣ m := (Finset.prod_dvd_prod_of_subset T m.primeFactors id (fun d hd => hpr d hd)).trans m.prod_primeFactors_dvd
+      refine Finset.mem_filter.mpr ⟨Finset.mem_powersetCard.mpr ⟨?_,hthree⟩,h.1,hnum⟩
+      intro d hd
+      have hp := (Nat.mem_primeFactors.mp (hpr d hd)).1
+      have hdy := (Finset.mem_filter.mp (hTS hd)).2
+      have hdz := h.2.trans_le (Nat.minFac_le_of_dvd hp.two_le (Nat.dvd_of_mem_primeFactors (hpr d hd)))
+      exact Finset.mem_filter.mpr ⟨Nat.mem_primesLE.mpr ⟨hdy.le,hp⟩,hdz,hdy⟩
+    have hb := (excess_le_triples S.card).trans ((Finset.card_powersetCard 3 S) ▸ Finset.card_le_card hsub)
+    rw [Finset.sum_boole]
+    exact_mod_cast hb
+  · exact Finset.sum_nonneg fun _ _ => by split <;> norm_num
+
+-- The sign loss of the normalized coefficient is bounded by the third reciprocal prime moment.
+-- Distinct witnesses have multiplicity, which is already accounted for by the factorial.
+private noncomputable def negativeChen (N z y p : ℕ) : ℝ :=
+  max 0 (-(normalizedLambda p*shiftedChenWeight N z y p))
+
+theorem chen_negative_sum (N z y : ℕ) :
+    12*(∑ p ∈ Finset.range (N+1), negativeChen N z y p) ≤
+      N*(∑ d ∈ (Nat.primesLE y).filter (fun d => z<d ∧ d<y), ((d:ℝ))⁻¹)^3 := by
+  classical
+  let P := (Nat.primesLE y).filter (fun d => z<d ∧ d<y)
+  let T := smallTriples z y
+  let I := Finset.range (N+1)
+  let v := fun u : Finset ℕ => ∏ d ∈ u, d
+  have hneg (p : ℕ) : negativeChen N z y p ≤ max 0 (-(shiftedChenWeight N z y p)) := by
+    unfold negativeChen
+    rw [←mul_neg,←mul_zero (normalizedLambda p),←mul_max_of_nonneg _ _ (normalizedLambda_bounds p).1]
+    simpa only [mul_zero] using mul_le_of_le_one_left (le_max_left 0 (-(shiftedChenWeight N z y p))) (normalizedLambda_bounds p).2
+  have hsum := Finset.sum_le_sum (s := I) (fun p _ => (mul_le_mul_of_nonneg_left (hneg p) (by norm_num : (0:ℝ) ≤ 2)).trans (negative_triple_witnesses N z y p))
+  rw [←Finset.mul_sum,Finset.sum_comm] at hsum
+  have hfreq (u : Finset ℕ) (hu : u ∈ T) :
+      (∑ p ∈ I, if p+2 ≤ N ∧ v u ∣ p+2 then (1:ℝ) else 0) ≤ (N:ℝ)*(v u:ℝ)⁻¹ := by
+    have hpos : 0 < v u := Finset.prod_pos fun d hd =>
+      (Nat.mem_primesLE.mp (Finset.mem_filter.mp ((Finset.mem_powersetCard.mp hu).1 hd)).1).2.pos
+    let S := I.filter (fun p => p+2 ≤ N ∧ v u ∣ p+2)
+    have hc : S.card ≤ (Finset.Icc 1 (N/v u)).card := by
+      apply Finset.card_le_card_of_injOn (fun p => (p+2)/v u)
+      · intro p hp
+        obtain ⟨_,hN,hdiv⟩ := Finset.mem_filter.mp hp
+        exact Finset.mem_Icc.mpr ⟨Nat.div_pos (Nat.le_of_dvd (by omega) hdiv) hpos,Nat.div_le_div_right hN⟩
+      · intro p hp q hq he
+        have hh := congrArg (· * v u) he
+        change (p+2)/v u*v u = (q+2)/v u*v u at hh
+        rw [Nat.div_mul_cancel (Finset.mem_filter.mp hp).2.2,Nat.div_mul_cancel (Finset.mem_filter.mp hq).2.2] at hh
+        omega
+    have hh : S.card*v u ≤ N := (Nat.mul_le_mul_right _ (by simpa [Nat.card_Icc] using hc)).trans (Nat.div_mul_le_self N (v u))
+    rw [Finset.sum_boole,←div_eq_mul_inv,le_div_iff₀ (by exact_mod_cast hpos : (0:ℝ)<v u)]
+    exact_mod_cast hh
+  have hb := Finset.sum_le_sum hfreq
+  rw [←Finset.mul_sum] at hb
+  have he : (∑ u ∈ T, (v u:ℝ)⁻¹) = ErdosStraus.RoughEstimates.elementary P (fun d => (d:ℝ)⁻¹) 3 := by
+    unfold ErdosStraus.RoughEstimates.elementary
+    apply Finset.sum_congr rfl
+    intro u _
+    simp [v,Finset.prod_inv_distrib]
+  rw [he] at hb
+  have hm := ErdosStraus.RoughEstimates.elementary_le_sum_pow_div_factorial P (fun d => (d:ℝ)⁻¹)
+    (fun _ _ => by positivity) 3
+  norm_num at hm
+  have hh := mul_le_mul_of_nonneg_left hm (Nat.cast_nonneg N)
+  change 2*(∑ p ∈ I, negativeChen N z y p) ≤ ∑ u ∈ T, ∑ p ∈ I, (if p+2≤N ∧ v u ∣ p+2 then 1 else 0) at hsum
+  change 12*(∑ p ∈ I, negativeChen N z y p) ≤ (N:ℝ)*(∑ d ∈ P, (d:ℝ)⁻¹)^3
+  linarith only [hsum,hb,hh]
+
+-- Summand windows may be selected at any family of starts. Averaging pays no endpoint error.
+theorem chen_negative_in_sliding_boxes (N z y B : ℕ) (C : Finset ℕ) (hC : ∀ A ∈ C, A+B ≤ N) :
+    12*(∑ A ∈ C, ∑ i ∈ Finset.range (B+1), negativeChen N z y (A+i)) ≤
+      ((B+1:ℕ):ℝ)*N*(∑ d ∈ (Nat.primesLE y).filter (fun d => z<d ∧ d<y), ((d:ℝ))⁻¹)^3 := by
+  let F := negativeChen N z y
+  have hh (i : ℕ) (hi : i ∈ Finset.range (B+1)) :
+      (∑ A ∈ C, F (A+i)) ≤ ∑ p ∈ Finset.range (N+1), F p := by
+    rw [←Finset.sum_image (f := F) (show Set.InjOn (fun A : ℕ => A+i) (C : Set ℕ) from fun _ _ _ _ eq => Nat.add_right_cancel eq)]
+    apply Finset.sum_le_sum_of_subset_of_nonneg _ (fun p _ _ => le_max_left 0 _)
+    apply Finset.image_subset_iff.mpr
+    intro A hA
+    have h := hC A hA
+    have h' := Finset.mem_range.mp hi
+    exact Finset.mem_range.mpr (by omega)
+  have h := Finset.sum_le_sum hh
+  rw [Finset.sum_comm,Finset.sum_const,Finset.card_range,nsmul_eq_mul] at h
+  have he := mul_le_mul_of_nonneg_left (chen_negative_sum N z y) (Nat.cast_nonneg (B+1))
+  change 12*(∑ A ∈ C, ∑ i ∈ Finset.range (B+1), F (A+i)) ≤ _
+  linarith only [mul_le_mul_of_nonneg_left h (by norm_num : (0:ℝ) ≤ 12),he]
+
+-- If m+2=d*k has no small factor and m is prime, k avoids two residue classes.
+private noncomputable def cofactorRoots (d p : ℕ) : Finset ℕ :=
+  if p.Prime then {0, ((2:ZMod p)*(d:ZMod p)⁻¹).val} else ∅
+
+private theorem cofactorRoots_range (d p : ℕ) : cofactorRoots d p ⊆ Finset.range p := by
+  intro a ha
+  by_cases hp : p.Prime
+  · let : NeZero p := ⟨hp.ne_zero⟩
+    simp only [cofactorRoots,hp,↓reduceIte,Finset.mem_insert,Finset.mem_singleton] at ha
+    rcases ha with rfl | rfl
+    · exact Finset.mem_range.mpr hp.pos
+    · exact Finset.mem_range.mpr (ZMod.val_lt _)
+  · simp [cofactorRoots,hp] at ha
+
+private theorem cofactorRoots_card (d p : ℕ) : (cofactorRoots d p).card ≤ 2 := by
+  unfold cofactorRoots; split
+  · exact Finset.card_le_two
+  · simp
+
+private theorem cofactorRoots_two (d : ℕ) : cofactorRoots d 2={0} := by
+  simp only [cofactorRoots,Nat.prime_two,↓reduceIte]
+  rw [show (2:ZMod 2)=0 by decide,zero_mul]
+  decide
+
+private theorem cofactorRoots_odd (d p : ℕ) (hp : p.Prime) (hp' : 2<p) (hd : ¬p ∣ d) :
+    (cofactorRoots d p).card=2 := by
+  let : NeZero p := ⟨hp.ne_zero⟩
+  have hcop : d.Coprime p := (hp.coprime_iff_not_dvd.mpr hd).symm
+  have hinv := ZMod.coe_mul_inv_eq_one d hcop
+  have hne : (0:ℕ) ≠ ((2:ZMod p)*(d:ZMod p)⁻¹).val := by
+    intro h
+    have e : (2:ZMod p)*(d:ZMod p)⁻¹=0 := ZMod.val_injective p (by simpa using h.symm)
+    have eq := congrArg (fun a : ZMod p => (d:ZMod p)*a) e
+    rw [show (d:ZMod p)*(2*(d:ZMod p)⁻¹)=2*((d:ZMod p)*(d:ZMod p)⁻¹) by ring,hinv,mul_one,mul_zero] at eq
+    have hh : p ∣ 2 := (ZMod.natCast_eq_zero_iff 2 p).mp (by simpa using eq)
+    exact (Nat.not_le_of_gt hp') (Nat.le_of_dvd (by decide) hh)
+  simpa only [cofactorRoots,hp,↓reduceIte] using Finset.card_pair hne
+
+private theorem cofactor_avoids {p d k m : ℕ} (hp : p.Prime) (hpm : p < m) (hm : m.Prime)
+    (hrough : p < (m+2).minFac) (he : m+2=d*k) :
+    Nat.mod k p ∉ cofactorRoots d p := by
+  let : NeZero p := ⟨hp.ne_zero⟩
+  have hmiss : ¬p ∣ m+2 := fun h => (Nat.not_le_of_gt hrough) (Nat.minFac_le_of_dvd hp.two_le h)
+  have hd : ¬p ∣ d := fun h => hmiss (he ▸ dvd_mul_of_dvd_left h k)
+  have hk : ¬p ∣ k := fun h => hmiss (he ▸ dvd_mul_of_dvd_right h d)
+  have hm' : ¬p ∣ m := fun h => hpm.ne ((Nat.dvd_prime hm).mp h |>.resolve_left hp.ne_one)
+  intro h
+  simp only [cofactorRoots,hp,↓reduceIte,Finset.mem_insert,Finset.mem_singleton] at h
+  rcases h with h|h
+  · exact hk (Nat.dvd_of_mod_eq_zero h)
+  · have eq : (k:ZMod p)=2*(d:ZMod p)⁻¹ := ZMod.val_injective p (by simpa only [ZMod.val_natCast,natMod_library] using h)
+    have hcop : d.Coprime p := (hp.coprime_iff_not_dvd.mpr hd).symm
+    have hc : (m:ZMod p)+2=(d:ZMod p)*(k:ZMod p) := by exact_mod_cast congrArg (fun a : ℕ => (a:ZMod p)) he
+    rw [eq,show (d:ZMod p)*(2*(d:ZMod p)⁻¹)=2*((d:ZMod p)*(d:ZMod p)⁻¹) by ring,ZMod.coe_mul_inv_eq_one d hcop,mul_one] at hc
+    exact hm' ((ZMod.natCast_eq_zero_iff _ _).mp (by linear_combination hc))
+
+private theorem cofactor_euler (d w : ℕ) (hw : 2≤w) (hcop : ∀ p ∈ Nat.primesLE w, ¬p ∣ d) :
+    (∏ p ∈ Nat.primesLE w, (1-((cofactorRoots d p).card:ℝ)/p))*(Real.log w)^2 ≤ 2 := by
+  classical
+  let O := (Nat.primesLE w).erase 2
+  let g := fun p : ℕ => 1-((cofactorRoots d p).card:ℝ)/p
+  let t := fun p : ℕ => (p:ℝ)/((p:ℝ)-1)
+  have h2 : 2 ∈ Nat.primesLE w := Nat.mem_primesLE.mpr ⟨hw,Nat.prime_two⟩
+  have htwo : g 2=1/2 := by norm_num [g,cofactorRoots_two]
+  have hset : O = Conjectures.Goldbach.BeaumontScaledDeletionSurvival_aux.GoldbachSieve.oddPrimes w := by
+    ext p
+    simp only [O,Finset.mem_erase,Nat.mem_primesLE,Conjectures.Goldbach.BeaumontScaledDeletionSurvival_aux.GoldbachSieve.mem_oddPrimes]
+    constructor
+    · rintro ⟨hne,hle,hp⟩; exact ⟨hp,by have := hp.two_le; omega,hle⟩
+    · rintro ⟨hp,hl,hu⟩; exact ⟨by omega,hu,hp⟩
+  have hlog := Conjectures.Goldbach.BeaumontScaledDeletionSurvival_aux.GoldbachSieve.log_le_twice_odd_product w hw
+  change Real.log (w:ℝ) ≤ 2*(∏ p ∈ Conjectures.Goldbach.BeaumontScaledDeletionSurvival_aux.GoldbachSieve.oddPrimes w,t p) at hlog
+  rw [←hset] at hlog
+  have hpdata (p : ℕ) (hp : p ∈ O) : 2 < (p:ℝ) ∧ g p=1-2/(p:ℝ) := by
+    have h := (Finset.mem_erase.mp hp)
+    have hpr := (Nat.mem_primesLE.mp h.2).2
+    have hlt : 2<p := by have := hpr.two_le; omega
+    exact ⟨by exact_mod_cast hlt,by simp only [g,cofactorRoots_odd d p hpr hlt (hcop p h.2),Nat.cast_ofNat]⟩
+  have hg (p : ℕ) (hp : p ∈ O) : 0 ≤ g p := by
+    obtain ⟨hl,he⟩ := hpdata p hp; rw [he]; exact sub_nonneg.mpr ((div_le_one (by linarith)).mpr hl.le)
+  have hpoint (p : ℕ) (hp : p ∈ O) : g p*(t p)^2 ≤ 1 := by
+    obtain ⟨hl,he⟩ := hpdata p hp; rw [he]; dsimp [t]
+    field_simp [show (0:ℝ)<p by linarith,show (0:ℝ)<p-1 by linarith]
+    nlinarith
+  have hprod : (∏ p ∈ O,g p)*(∏ p ∈ O,t p)^2 ≤ 1 := by
+    rw [←Finset.prod_pow,←Finset.prod_mul_distrib]
+    exact (Finset.prod_le_prod₀ (fun p hp => mul_nonneg (hg p hp) (sq_nonneg _)) hpoint).trans_eq (by simp)
+  have hwlog : 0 ≤ Real.log (w:ℝ) := Real.log_nonneg (by exact_mod_cast (show 1≤w by omega))
+  have hsq := pow_le_pow_left₀ hwlog hlog 2
+  have hm := mul_le_mul_of_nonneg_left hsq (Finset.prod_nonneg hg)
+  have he := Finset.mul_prod_erase (Nat.primesLE w) g h2
+  rw [htwo] at he
+  change (∏ p ∈ Nat.primesLE w,g p)*(Real.log w)^2 ≤ 2
+  rw [←he]; change (1/2:ℝ)*(∏ p ∈ O,g p)*_ ≤ 2
+  linarith only [hm,hprod]
+
+private theorem cofactor_sifted_count (N w z K d : ℕ) (hw : 2 ≤ w) (hwz : w ≤ z) (hd : 0<d)
+    (hfree : ∀ r ∈ Nat.primesLE w, ¬r ∣ d) :
+    let W := w^(8*(K+2))
+    let S := (Finset.range (N+1)).filter (fun m => m.Prime ∧ w < m ∧ z<(m+2).minFac ∧ m+2≤N ∧ d ∣ m+2)
+    (S.card:ℝ)*(Real.log w)^2 ≤ 2*Real.exp (brunLoss K)*((N:ℝ)/d+1) + (W:ℝ)^2*(Real.log w)^2 := by
+  classical
+  let x := N/d+1
+  let S := (Finset.range (N+1)).filter (fun m => m.Prime ∧ w < m ∧ z<(m+2).minFac ∧ m+2≤N ∧ d ∣ m+2)
+  let T := (Finset.range x).filter (fun k => ∀ p ∈ Nat.primesLE w, Nat.mod k p ∉ cofactorRoots d p)
+  have ht : S.card ≤ T.card := by
+    apply Finset.card_le_card_of_injOn (fun m => (m+2)/d)
+    · intro m hm
+      obtain ⟨_,hpr,hgt,hr,hN,hdiv⟩ := Finset.mem_filter.mp hm
+      have hk : (m+2)/d ≤ N/d := Nat.div_le_div_right hN
+      refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (by dsimp [x]; omega),?_⟩
+      intro p hp
+      obtain ⟨hpw,hp'⟩ := Nat.mem_primesLE.mp hp
+      exact cofactor_avoids hp' (hpw.trans_lt hgt) hpr ((hpw.trans hwz).trans_lt hr) (Nat.mul_div_cancel' hdiv).symm
+    · intro a ha b hb he
+      have hh := congrArg (· * d) he
+      change (a+2)/d*d=(b+2)/d*d at hh
+      rw [Nat.div_mul_cancel (Finset.mem_filter.mp ha).2.2.2.2.2,Nat.div_mul_cancel (Finset.mem_filter.mp hb).2.2.2.2.2] at hh
+      omega
+  have hlocal (p : ℕ) (hp : p ∈ Nat.primesLE w) : 5*(cofactorRoots d p).card ≤ 4*p := by
+    by_cases hh : p=2
+    · subst p; simp [cofactorRoots_two]
+    · have := (Nat.mem_primesLE.mp hp).2.two_le
+      have := cofactorRoots_card d p
+      omega
+  have h := (brun_four_residues_bounds w x K hw (cofactorRoots d) (cofactorRoots_range d)
+    (fun p => (cofactorRoots_card d p).trans (by decide)) hlocal).2
+  let V := ∏ p ∈ Nat.primesLE w, (1-((cofactorRoots d p).card:ℝ)/p)
+  let W := w^(8*(K+2))
+  have hh : (S.card:ℝ) ≤ (x:ℝ)*V*Real.exp (brunLoss K)+(W:ℝ)^2 := (by exact_mod_cast ht : (S.card:ℝ) ≤ T.card).trans h
+  have hx : (x:ℝ) ≤ (N:ℝ)/d+1 := by
+    dsimp [x]; push_cast
+    apply add_le_add_left
+    exact (le_div_iff₀ (by exact_mod_cast hd)).mpr (by exact_mod_cast Nat.div_mul_le_self N d)
+  have hV := cofactor_euler d w hw hfree
+  change V*(Real.log w)^2 ≤ 2 at hV
+  have hmul := mul_le_mul_of_nonneg_left hV (show 0≤(x:ℝ)*Real.exp (brunLoss K) by positivity)
+  have hmul' := mul_le_mul_of_nonneg_left hx (show 0≤2*Real.exp (brunLoss K) by positivity)
+  change (S.card:ℝ)*(Real.log w)^2 ≤ _
+  linarith only [mul_le_mul_of_nonneg_right hh (sq_nonneg (Real.log w)),hmul,hmul']
+
+-- Bound the negative part with the genuine prime condition and with roughness on m+2.
+theorem chen_prime_negative_sieved (N z y w K : ℕ) (hw : 2 ≤ w) (hwz : w ≤ z) :
+    let I := Finset.range (N+1)
+    let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
+    let W := w^(8*(K+2))
+    12*(∑ m ∈ I, (if m.Prime then max 0 (-(shiftedChenWeight N z y m)) else 0))*(Real.log w)^2 ≤
+      2*Real.exp (brunLoss K)*N*(∑ p ∈ P, (p:ℝ)⁻¹)^3 +
+      6*(P.powersetCard 3).card*(2*Real.exp (brunLoss K)+(W:ℝ)^2*(Real.log w)^2) := by
+  classical
+  let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
+  let W := w^(8*(K+2))
+  let I := Finset.range (N+1)
+  let T := P.powersetCard 3
+  let D := fun u : Finset ℕ => ∏ p ∈ u, p
+  let S := fun u => I.filter (fun m => m.Prime ∧ w < m ∧ z<(m+2).minFac ∧ m+2≤N ∧ D u ∣ m+2)
+  let F := fun m => if m.Prime then max 0 (-(shiftedChenWeight N z y m)) else 0
+  have hU (u : Finset ℕ) (hu : u ∈ T) : 0 < D u ∧ w+2 < D u ∧ ∀ p ∈ Nat.primesLE w, ¬p ∣ D u := by
+    obtain ⟨hsub,hcard⟩ := Finset.mem_powersetCard.mp hu
+    have hgt (p : ℕ) (hp : p ∈ u) : w+1 ≤ p := hwz.trans_lt (Finset.mem_filter.mp (hsub hp)).2.1
+    have hpow := Finset.pow_card_le_prod u id (w+1) hgt
+    rw [hcard] at hpow
+    have hstrong : w+2 < D u := (show w+2 < (w+1)^3 by nlinarith only [hw,Nat.zero_le (w^2),Nat.zero_le (w^3)]).trans_le hpow
+    refine ⟨by omega,hstrong,?_⟩
+    intro p hp hdiv
+    have hpr := (Nat.mem_primesLE.mp hp).2
+    obtain ⟨q,hq,hpq⟩ := (hpr.prime.dvd_finsetProd_iff id).mp hdiv
+    have hqr := (Nat.mem_primesLE.mp (Finset.mem_filter.mp (hsub hq)).1).2
+    have he := (Nat.dvd_prime hqr).mp hpq
+    have := hgt q hq
+    have := (Nat.mem_primesLE.mp hp).1
+    rcases he with e|e
+    · exact hpr.ne_one e
+    · omega
+  have hpoint (m : ℕ) (hm : m ∈ I) : 2*F m ≤ ∑ u ∈ T, (if m ∈ S u then (1:ℝ) else 0) := by
+    by_cases hp : m.Prime
+    · simp only [F,hp,↓reduceIte]
+      by_cases hr : m+2≤N ∧ z<(m+2).minFac
+      · refine (negative_triple_witnesses N z y m).trans ?_
+        apply Finset.sum_le_sum
+        intro u hu
+        by_cases hdiv : D u ∣ m+2
+        · have h := Nat.le_of_dvd (by omega : 0 < m+2) hdiv
+          have hg := (hU u hu).2.1
+          have hs : m ∈ S u := Finset.mem_filter.mpr ⟨hm,hp,by omega,hr.2,hr.1,hdiv⟩
+          simp [D] at hdiv
+          simp [hr.1,hdiv,hs]
+        · simp only [D] at hdiv
+          simp [hr.1,hdiv]; split <;> norm_num
+      · simp [shiftedChenWeight,hr]
+    · simpa only [F,hp,↓reduceIte,mul_zero] using (Finset.sum_nonneg (s := T) (f := fun u => if m ∈ S u then (1:ℝ) else 0) (fun _ _ => by split <;> norm_num))
+  have htot := Finset.sum_le_sum hpoint
+  rw [←Finset.mul_sum,Finset.sum_comm] at htot
+  have hcount (u : Finset ℕ) : (∑ m ∈ I, if m ∈ S u then (1:ℝ) else 0) = ((S u).card:ℝ) := by
+    rw [Finset.sum_boole,Finset.filter_mem_eq_inter,Finset.inter_eq_right.mpr (Finset.filter_subset _ _)]
+  simp only [hcount] at htot
+  have hc := Finset.sum_le_sum (fun u hu => cofactor_sifted_count N w z K (D u) hw hwz (hU u hu).1 (hU u hu).2.2)
+  change (∑ u ∈ T, (S u).card*(Real.log w)^2) ≤ ∑ u ∈ T, (2*Real.exp (brunLoss K)*((N:ℝ)/D u+1)+(W:ℝ)^2*(Real.log w)^2) at hc
+  rw [←Finset.sum_mul] at hc
+  have hterm (u : Finset ℕ) : 2*Real.exp (brunLoss K)*((N:ℝ)/D u+1)+(W:ℝ)^2*(Real.log w)^2 =
+      (2*Real.exp (brunLoss K)*N)*(D u:ℝ)⁻¹ + (2*Real.exp (brunLoss K)+(W:ℝ)^2*(Real.log w)^2) := by ring
+  simp only [hterm,Finset.sum_add_distrib,←Finset.mul_sum,Finset.sum_const,nsmul_eq_mul] at hc
+  have he : (∑ u ∈ T, (D u:ℝ)⁻¹) = ErdosStraus.RoughEstimates.elementary P (fun p => (p:ℝ)⁻¹) 3 := by
+    apply Finset.sum_congr rfl; intro u _; simp [D,Finset.prod_inv_distrib]
+  rw [he] at hc
+  have hsym := ErdosStraus.RoughEstimates.elementary_le_sum_pow_div_factorial P (fun p => (p:ℝ)⁻¹) (fun _ _ => by positivity) 3
+  norm_num at hsym
+  have hmul := mul_le_mul_of_nonneg_left hsym (show 0≤2*Real.exp (brunLoss K)*N by positivity)
+  change 12*(∑ m ∈ I, F m)*(Real.log w)^2 ≤ 2*Real.exp (brunLoss K)*N*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*T.card*_
+  linarith only [mul_le_mul_of_nonneg_right htot (sq_nonneg (Real.log w)),hc,hmul]
+
+-- The map from the original summand to its cofactor preserves all four local densities.
+private noncomputable def cofactorResidues (d r : ℕ) (F : Finset ℕ) : Finset ℕ :=
+  F.image fun a : ℕ => (((a:ZMod r)+2)*(d:ZMod r)⁻¹).val
+
+private theorem cofactorResidues_subset (d r : ℕ) (F : Finset ℕ) (hF : F ⊆ Finset.range r) :
+    cofactorResidues d r F ⊆ Finset.range r := by
+  by_cases hr : r=0
+  · subst r; have he : F=∅ := Finset.subset_empty.mp (by simpa only [Finset.range_zero] using hF)
+    simp [cofactorResidues,he]
+  · let : NeZero r := ⟨hr⟩
+    intro b hb
+    obtain ⟨a,_,rfl⟩ := Finset.mem_image.mp hb
+    exact Finset.mem_range.mpr (ZMod.val_lt _)
+
+private theorem cofactorResidues_card (d r : ℕ) (F : Finset ℕ) (hF : F ⊆ Finset.range r)
+    (hr : 0 < r) (hcop : d.Coprime r) : (cofactorResidues d r F).card=F.card := by
+  let : NeZero r := ⟨hr.ne'⟩
+  apply Finset.card_image_iff.mpr
+  intro a ha b hb he
+  have hz := congrArg (fun x : ZMod r => x*(d:ZMod r)) (ZMod.val_injective r he)
+  change ((a:ZMod r)+2)*(d:ZMod r)⁻¹*d = ((b:ZMod r)+2)*(d:ZMod r)⁻¹*d at hz
+  simp only [mul_assoc,mul_comm (d:ZMod r)⁻¹ (d:ZMod r),ZMod.coe_mul_inv_eq_one d hcop,mul_one,add_left_inj] at hz
+  simpa only [ZMod.val_natCast,Nat.mod_eq_of_lt (Finset.mem_range.mp (hF ha)),Nat.mod_eq_of_lt (Finset.mem_range.mp (hF hb))] using congrArg ZMod.val hz
+
+private theorem cofactorResidues_back {d r k a : ℕ} {F : Finset ℕ} (hF : F ⊆ Finset.range r)
+    (hr : 0<r) (hcop : d.Coprime r) (ha : a+2=d*k) :
+    Nat.mod k r ∈ cofactorResidues d r F → Nat.mod a r ∈ F := by
+  let : NeZero r := ⟨hr.ne'⟩
+  intro hh
+  obtain ⟨b,hb,he⟩ := Finset.mem_image.mp hh
+  have h₁ : ((b:ZMod r)+2)*(d:ZMod r)⁻¹ = (k:ZMod r) :=
+    ZMod.val_injective r (by simpa only [ZMod.val_natCast,natMod_library] using he)
+  have h₂ : (a:ZMod r)+2=(d:ZMod r)*(k:ZMod r) := by exact_mod_cast congrArg (fun n : ℕ => (n:ZMod r)) ha
+  have h₃ := congrArg (fun x : ZMod r => x*(d:ZMod r)) h₁
+  change ((b:ZMod r)+2)*(d:ZMod r)⁻¹*d = (k:ZMod r)*d at h₃
+  rw [mul_assoc,mul_comm (d:ZMod r)⁻¹ (d:ZMod r),ZMod.coe_mul_inv_eq_one d hcop,mul_one,mul_comm (k:ZMod r),←h₂] at h₃
+  have e := congrArg ZMod.val (add_right_cancel h₃)
+  simp only [ZMod.val_natCast,Nat.mod_eq_of_lt (Finset.mem_range.mp (hF hb))] at e
+  rw [natMod_library,←e]; exact hb
+
+private def siftedResidues (n w : ℕ) : Finset ℕ :=
+  (Finset.range (n+1)).filter (fun a => ∀ r ∈ Nat.primesLE w, Nat.mod a r ∉ forbidden n r)
+
+private noncomputable def pairSieveDensity (n w : ℕ) : ℝ :=
+  ∏ r ∈ Nat.primesLE w, (1-((forbidden n r).card:ℝ)/r)
+
+private theorem pairSieveDensity_nonneg (n w : ℕ) : 0 ≤ pairSieveDensity n w := by
+  apply Finset.prod_nonneg
+  intro r hr
+  apply sub_nonneg.mpr
+  apply (div_le_one (by exact_mod_cast (Nat.mem_primesLE.mp hr).2.pos : (0:ℝ)<r)).mpr
+  exact_mod_cast (Finset.card_le_card (Finset.sdiff_subset : forbidden n r ⊆ Finset.range r)).trans_eq (Finset.card_range r)
+
+private theorem sifted_cofactor_count (n w d K : ℕ) (hn : Nat.mod n 6=4) (hw : 2≤w) (hd : 0<d)
+    (hfree : ∀ r ∈ Nat.primesLE w, ¬r ∣ d) :
+    let W := w^(8*(K+2))
+    ((((siftedResidues n w).filter (fun a => d ∣ a+2)).card:ℕ):ℝ) ≤
+      (((n+2:ℕ):ℝ)/d+1)*pairSieveDensity n w*Real.exp (brunLoss K)+(W:ℝ)^2 := by
+  classical
+  let F := fun r => cofactorResidues d r (forbidden n r)
+  let x := (n+2)/d+1
+  let A := (siftedResidues n w).filter (fun a => d ∣ a+2)
+  let T := (Finset.range x).filter (fun k => ∀ r ∈ Nat.primesLE w, Nat.mod k r ∉ F r)
+  have hc (r : ℕ) (hr : r ∈ Nat.primesLE w) : (F r).card=(forbidden n r).card :=
+    cofactorResidues_card d r _ Finset.sdiff_subset (Nat.mem_primesLE.mp hr).2.pos
+      ((Nat.mem_primesLE.mp hr).2.coprime_iff_not_dvd.mpr (hfree r hr)).symm
+  have hcard : A.card ≤ T.card := by
+    apply Finset.card_le_card_of_injOn (fun a => (a+2)/d)
+    · intro a ha
+      obtain ⟨ha,hdiv⟩ := Finset.mem_filter.mp ha
+      obtain ⟨hsize,haf⟩ := Finset.mem_filter.mp ha
+      have han := Finset.mem_range.mp hsize
+      have he : a+2=d*((a+2)/d) := (Nat.mul_div_cancel' hdiv).symm
+      refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Nat.lt_succ_of_le (Nat.div_le_div_right (by omega))),?_⟩
+      intro r hr hbad
+      exact haf r hr (cofactorResidues_back Finset.sdiff_subset (Nat.mem_primesLE.mp hr).2.pos
+        ((Nat.mem_primesLE.mp hr).2.coprime_iff_not_dvd.mpr (hfree r hr)).symm he hbad)
+    · intro a ha b hb eq
+      have hh := congrArg (· *d) eq
+      change (a+2)/d*d=(b+2)/d*d at hh
+      rw [Nat.div_mul_cancel (Finset.mem_filter.mp ha).2,Nat.div_mul_cancel (Finset.mem_filter.mp hb).2] at hh
+      omega
+  have hf (r : ℕ) : (F r).card ≤ 4 := Finset.card_image_le.trans (forbidden_four n r)
+  have hl := (brun_four_residues_bounds w x K hw F (fun r => cofactorResidues_subset _ _ _ Finset.sdiff_subset)
+    hf (fun r hr => (hc r hr) ▸ forbidden_fraction hn (Nat.mem_primesLE.mp hr).2)).2
+  have he : (∏ r ∈ Nat.primesLE w, (1-((F r).card:ℝ)/r)) = pairSieveDensity n w :=
+    Finset.prod_congr rfl (fun r hr => by rw [hc r hr])
+  dsimp only at hl
+  rw [he] at hl
+  have hx : (x:ℝ) ≤ ((n+2:ℕ):ℝ)/d+1 := by
+    dsimp only [x]; rw [Nat.cast_add,Nat.cast_one]; gcongr
+    exact (le_div_iff₀ (by exact_mod_cast hd)).mpr (by exact_mod_cast Nat.div_mul_le_self (n+2) d)
+  have ht := (show (A.card:ℝ) ≤ T.card by exact_mod_cast hcard).trans hl
+  apply ht.trans
+  gcongr
+  exact pairSieveDensity_nonneg n w
+
+-- Fixed-target third moment with the same four Euler factors as the lower-bound sieve.
+theorem chen_negative_sifted_pair (n N z y w K : ℕ) (hn : Nat.mod n 6=4) (hw : 2≤w) (hwz : w≤z) :
+    let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
+    let V := pairSieveDensity n w*Real.exp (brunLoss K)
+    let W := w^(8*(K+2))
+    12*(∑ a ∈ siftedResidues n w, negativeChen N z y a) ≤
+      ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*(P.powersetCard 3).card*(V+(W:ℝ)^2) := by
+  classical
+  let P := (Nat.primesLE y).filter (fun p => z<p ∧ p<y)
+  let T := P.powersetCard 3
+  let I := siftedResidues n w
+  let D := fun u : Finset ℕ => ∏ p ∈ u, p
+  let V := pairSieveDensity n w*Real.exp (brunLoss K)
+  let W := w^(8*(K+2))
+  have hV : 0≤V := mul_nonneg (pairSieveDensity_nonneg n w) (Real.exp_pos _).le
+  have hfreq (u : Finset ℕ) (hu : u ∈ T) :
+      (((I.filter (fun a => D u ∣ a+2)).card:ℕ):ℝ) ≤
+        (((n+2:ℕ):ℝ)*V)*(D u:ℝ)⁻¹ + (V+(W:ℝ)^2) := by
+    have hpr (d : ℕ) (hd : d ∈ u) := Finset.mem_filter.mp ((Finset.mem_powersetCard.mp hu).1 hd)
+    have hp : 0<D u := Finset.prod_pos fun p hp => (Nat.mem_primesLE.mp (hpr p hp).1).2.pos
+    have hmiss (p : ℕ) (hp : p ∈ Nat.primesLE w) : ¬p ∣ D u := by
+      intro hdiv
+      have hprime := (Nat.mem_primesLE.mp hp).2
+      obtain ⟨d,hd,hpd⟩ := (hprime.prime.dvd_finsetProd_iff id).mp hdiv
+      have hdp := (Nat.mem_primesLE.mp (hpr d hd).1).2
+      have eq := ((Nat.dvd_prime hdp).mp hpd).resolve_left hprime.ne_one
+      have := (hpr d hd).2.1
+      have := (Nat.mem_primesLE.mp hp).1
+      change p=d at eq
+      omega
+    exact (sifted_cofactor_count n w (D u) K hn hw hp hmiss).trans_eq (by dsimp only [V,W]; ring)
+  have hpoint (a : ℕ) : 2*negativeChen N z y a ≤ ∑ u ∈ T, (if D u ∣ a+2 then (1:ℝ) else 0) := by
+    have he : negativeChen N z y a ≤ max 0 (-(shiftedChenWeight N z y a)) := by
+      unfold negativeChen
+      rw [←mul_neg,←mul_zero (normalizedLambda a),←mul_max_of_nonneg _ _ (normalizedLambda_bounds a).1,mul_zero]
+      exact mul_le_of_le_one_left (le_max_left 0 _) (normalizedLambda_bounds a).2
+    refine ((mul_le_mul_of_nonneg_left he (by norm_num : (0:ℝ)≤2)).trans (negative_triple_witnesses N z y a)).trans ?_
+    apply Finset.sum_le_sum; intro u _
+    change (if a+2≤N ∧ D u ∣ a+2 then (1:ℝ) else 0) ≤ if D u ∣ a+2 then 1 else 0
+    by_cases h₁ : a+2≤N <;> by_cases h₂ : D u ∣ a+2 <;> simp [h₁,h₂]
+  have hc := Finset.sum_le_sum (s := I) (fun a _ => hpoint a)
+  rw [←Finset.mul_sum,Finset.sum_comm] at hc
+  simp only [Finset.sum_boole] at hc
+  have hu := Finset.sum_le_sum hfreq
+  rw [Finset.sum_add_distrib,←Finset.mul_sum,Finset.sum_const,nsmul_eq_mul] at hu
+  have he : (∑ u ∈ T, (D u:ℝ)⁻¹) = ErdosStraus.RoughEstimates.elementary P (fun p => (p:ℝ)⁻¹) 3 := by
+    apply Finset.sum_congr rfl; intro u _; simp [D,Finset.prod_inv_distrib]
+  rw [he] at hu
+  have hs := ErdosStraus.RoughEstimates.elementary_le_sum_pow_div_factorial P (fun p => (p:ℝ)⁻¹) (fun _ _ => by positivity) 3
+  norm_num at hs
+  have hm := mul_le_mul_of_nonneg_left hs (show 0≤((n+2:ℕ):ℝ)*V by positivity)
+  change 12*(∑ a ∈ I, negativeChen N z y a) ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*T.card*_
+  linarith only [hc,hu,hm]
 
 -- The coefficients may include the signed shifted sieve or a second summand.
 theorem mangoldt_replacement_in_box (A B N t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B)
