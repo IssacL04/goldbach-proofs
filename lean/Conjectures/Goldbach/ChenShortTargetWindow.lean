@@ -4876,4 +4876,260 @@ theorem chen_full_prime_low_shift_box (A B N z y R U t : ℕ) (x : ℚ) (θ : �
   rw [mul_assoc,div_mul_cancel₀ _ ht₀.ne'] at hm
   simpa only [v,Nat.add_zero] using hm.trans_eq (by dsimp only [v,M]; ring)
 
+private def bandAtom (y : ℕ) : ArithmeticFunction ℝ :=
+  ⟨fun m => if m.Prime ∧ m<y then 1 else 0,by simp [Nat.not_prime_zero]⟩
+
+private def switchedTriple (y : ℕ) : ArithmeticFunction ℝ :=
+  ⟨fun m => (triplePenalty y m.primeFactorsList:ℝ),by simp [triplePenalty]⟩
+
+private theorem bandAtom_sum (y m : ℕ) :
+    (bandAtom y*(ArithmeticFunction.zeta:ArithmeticFunction ℝ)) m = (smallPrimeCount y m:ℝ) := by
+  rw [ArithmeticFunction.coe_mul_zeta_apply]
+  change (∑ d ∈ m.divisors, if d.Prime ∧ d<y then (1:ℝ) else 0) = _
+  rw [Finset.sum_boole]
+  unfold smallPrimeCount
+  congr 1
+  apply congrArg Finset.card
+  ext d
+  simp only [Finset.mem_filter,Nat.mem_divisors,Nat.mem_primeFactors]
+  tauto
+
+private theorem shiftDiv_sum_mul (g : ArithmeticFunction ℝ) (r : ℕ) :
+    shiftDiv g r = ∑ k ∈ r.divisors, g k*(ArithmeticFunction.moebius (r/k):ℝ) := by
+  simp only [shiftDiv,ArithmeticFunction.mul_apply,ArithmeticFunction.intCoe_apply]
+  exact Nat.sum_divisorsAntidiagonal (fun i j => g i*(ArithmeticFunction.moebius j:ℝ))
+
+-- At a rough modulus the entire large-divisor coefficient splits into one prime
+-- and the Möbius transform of the switched three-factor term.
+theorem chen_rough_coefficient (N z y r : ℕ) (hr : 2≤r) (hN : r≤N) (hz : z<r.minFac) :
+    2*shiftDiv (chenDivisorInput N z y) r = -(bandAtom y r)-shiftDiv (switchedTriple y) r := by
+  let Z := (ArithmeticFunction.zeta : ArithmeticFunction ℝ)
+  let A := bandAtom y
+  let T := switchedTriple y
+  let g := chenDivisorInput N z y
+  have hpoint (d : ℕ) (hd : d ∈ r.divisors) :
+      2*g d = 2*Z d - (A*Z) d - T d := by
+    have hdv := (Nat.mem_divisors.mp hd).1
+    have hdp : 0<d := Nat.pos_of_dvd_of_pos hdv (by omega)
+    have hdN := (Nat.le_of_dvd (by omega) hdv).trans hN
+    change 2*chenDivisorInput N z y d = 2*Z d - (bandAtom y*(_ : ArithmeticFunction ℝ)) d - switchedTriple y d
+    rw [bandAtom_sum]
+    have hZ : Z d=1 := by simp [Z,ArithmeticFunction.zeta_apply,hdp.ne']
+    rw [hZ]
+    by_cases he : d=1
+    · subst d
+      simp [chenDivisorInput,smallPrimeCount,switchedTriple,triplePenalty]
+    · have hd₂ : 2≤d := by omega
+      have hdist := hz.trans_le (Nat.minFac_le_of_dvd (Nat.minFac_prime he).two_le ((Nat.minFac_dvd d).trans hdv))
+      have hback : d-2+2=d := by omega
+      simp [chenDivisorInput,he,hd₂,shiftedChenWeight,hback,hdN,hdist,switchedTriple]
+      ring
+  have hZ : shiftDiv Z r=0 := by
+    change ((ArithmeticFunction.zeta:ArithmeticFunction ℝ)*(ArithmeticFunction.moebius:ArithmeticFunction ℝ)) r=0
+    rw [ArithmeticFunction.coe_zeta_mul_coe_moebius,ArithmeticFunction.one_apply_ne (by omega)]
+  have hAZ : shiftDiv (A*Z) r = A r := by
+    simp [shiftDiv,Z,mul_assoc,ArithmeticFunction.coe_zeta_mul_coe_moebius]
+  have hs := Finset.sum_congr rfl (fun d hd => congrArg (fun v : ℝ => v*(ArithmeticFunction.moebius (r/d):ℝ)) (hpoint d hd))
+  simp only [sub_mul,Finset.sum_sub_distrib,mul_assoc,←Finset.mul_sum] at hs
+  rw [←shiftDiv_sum_mul,←shiftDiv_sum_mul,←shiftDiv_sum_mul,←shiftDiv_sum_mul,hZ,hAZ] at hs
+  change 2*shiftDiv g r = -A r-shiftDiv T r
+  linarith only [hs]
+
+private theorem triplePenalty_of_length_le_two (y : ℕ) (l : List ℕ) (hl : l.length ≤ 2) : triplePenalty y l=0 := by
+  cases l with
+  | nil => rfl
+  | cons a l =>
+    cases l with
+    | nil => rfl
+    | cons b l =>
+      cases l with
+      | nil => rfl
+      | cons c l => simp at hl
+
+-- In particular rough semiprime moduli, including prime squares, have zero coefficient.
+theorem chen_rough_semiprime_coefficient (N z y r : ℕ) (hr : 2≤r) (hN : r≤N) (hz : z<r.minFac)
+    (hlen : r.primeFactorsList.length ≤ 2) :
+    2*shiftDiv (chenDivisorInput N z y) r = if r.Prime ∧ r<y then -1 else 0 := by
+  have ht : shiftDiv (switchedTriple y) r=0 := by
+    rw [shiftDiv_sum_mul]
+    apply Finset.sum_eq_zero
+    intro d hd
+    have sub := Nat.primeFactorsList_sublist_of_dvd (Nat.mem_divisors.mp hd).1 (Nat.mem_divisors.mp hd).2
+    change (triplePenalty y d.primeFactorsList:ℝ)*_ = 0
+    rw [triplePenalty_of_length_le_two y _ (sub.length_le.trans hlen)]
+    norm_num
+  rw [chen_rough_coefficient N z y r hr hN hz,ht]
+  by_cases h : r.Prime ∧ r<y <;> simp [bandAtom,h]
+
+-- All small prime powers in a modulus factor out through the actual Möbius coefficient.
+theorem chen_shift_smooth_factor (N z y s t : ℕ) (hs : 0<s) (ht : 0<t) (hc : s.Coprime t)
+    (hsmall : ∀ p ∈ s.primeFactors, p≤z) :
+    shiftDiv (chenDivisorInput N z y) (s*t) =
+        (ArithmeticFunction.moebius s:ℝ)*shiftDiv (chenDivisorInput N z y) t := by
+  let g := chenDivisorInput N z y
+  have hst := Nat.mul_pos hs ht
+  have hsub : t.divisors ⊆ (s*t).divisors := by
+    intro d hd
+    exact Nat.mem_divisors.mpr ⟨(Nat.mem_divisors.mp hd).1.trans (dvd_mul_left t s),hst.ne'⟩
+  have hzero (d : ℕ) (hd : d ∈ (s*t).divisors) (hne : d ∉ t.divisors) : g d=0 := by
+    have hdv := (Nat.mem_divisors.mp hd).1
+    have hnd : ¬d ∣ t := fun h => hne (Nat.mem_divisors.mpr ⟨h,ht.ne'⟩)
+    have hnc : ¬d.Coprime s := fun h => hnd (h.dvd_of_dvd_mul_left hdv)
+    obtain ⟨p,hp,hpd,hps⟩ := Nat.Prime.not_coprime_iff_dvd.mp hnc
+    have hdz := (Nat.minFac_le_of_dvd hp.two_le hpd).trans (hsmall p (Nat.mem_primeFactors.mpr ⟨hp,hps,hs.ne'⟩))
+    have hpD := Nat.le_of_dvd (Nat.pos_of_dvd_of_pos hdv hst) hpd
+    have htwo : 2≤d := hp.two_le.trans hpD
+    have hback : d-2+2=d := by omega
+    simp [g,chenDivisorInput,show d≠1 by omega,htwo,shiftedChenWeight,hback,not_lt.mpr hdz]
+  rw [shiftDiv_sum_mul,shiftDiv_sum_mul,Finset.mul_sum]
+  change (∑ d ∈ (s*t).divisors, g d*(ArithmeticFunction.moebius (s*t/d):ℝ)) = _
+  rw [←Finset.sum_subset hsub (fun d hd hn => by rw [hzero d hd hn,zero_mul])]
+  apply Finset.sum_congr rfl
+  intro d hd
+  have hdv := (Nat.mem_divisors.mp hd).1
+  have hc' := hc.coprime_dvd_right (Nat.div_dvd_of_dvd hdv)
+  rw [Nat.mul_div_assoc s hdv,ArithmeticFunction.isMultiplicative_moebius.map_mul_of_coprime hc',Int.cast_mul]
+  ring
+
+private theorem triplePenalty_ne_zero_length (y : ℕ) (l : List ℕ) (h : triplePenalty y l≠0) : l.length=3 := by
+  cases l with
+  | nil => simp [triplePenalty] at h
+  | cons a l =>
+    cases l with
+    | nil => simp [triplePenalty] at h
+    | cons b l =>
+      cases l with
+      | nil => simp [triplePenalty] at h
+      | cons c l =>
+        cases l with
+        | nil => rfl
+        | cons d l => simp [triplePenalty] at h
+
+private theorem switched_transform_bound (y r : ℕ) (hr : 0<r) :
+    |shiftDiv (switchedTriple y) r| ≤ 2*(r.primeFactorsList.length.choose 3:ℕ) := by
+  let D := r.divisors.filter (fun d => d.primeFactorsList.length=3)
+  have hcard : D.card ≤ r.primeFactorsList.length.choose 3 := by
+    let S := List.sublistsLen 3 r.primeFactorsList
+    have hsub : D ⊆ (S.map List.prod).toFinset := by
+      intro d hd
+      obtain ⟨hdiv,h₃⟩ := Finset.mem_filter.mp hd
+      have hd' := (Nat.mem_divisors.mp hdiv).1
+      refine List.mem_toFinset.mpr (List.mem_map.mpr ⟨d.primeFactorsList,List.mem_sublistsLen.mpr
+        ⟨Nat.primeFactorsList_sublist_of_dvd hd' hr.ne',h₃⟩,Nat.prod_primeFactorsList (Nat.pos_of_dvd_of_pos hd' hr).ne'⟩)
+    exact (Finset.card_le_card hsub).trans ((List.toFinset_card_le _).trans_eq (by simp [S,List.length_sublistsLen]))
+  have hs : (∑ d ∈ r.divisors, (switchedTriple y d)*(ArithmeticFunction.moebius (r/d):ℝ)) =
+      ∑ d ∈ D, (switchedTriple y d)*(ArithmeticFunction.moebius (r/d):ℝ) := by
+    symm
+    apply Finset.sum_subset (Finset.filter_subset _ _)
+    intro d hd hnot
+    have h₃ : ¬d.primeFactorsList.length=3 := fun h => hnot (Finset.mem_filter.mpr ⟨hd,h⟩)
+    have hz : triplePenalty y d.primeFactorsList=0 := by
+      by_contra h
+      exact h₃ (triplePenalty_ne_zero_length y _ h)
+    simp [switchedTriple,hz]
+  rw [shiftDiv_sum_mul,hs]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
+  have ht (d : ℕ) (_ : d ∈ D) : |switchedTriple y d*(ArithmeticFunction.moebius (r/d):ℝ)| ≤ 2 := by
+    have hh : |(ArithmeticFunction.moebius (r/d):ℝ)| ≤ 1 := by exact_mod_cast ArithmeticFunction.abs_moebius_le_one (n:=r/d)
+    rw [abs_mul]
+    refine (mul_le_of_le_one_right (abs_nonneg _) hh).trans ?_
+    change |(triplePenalty y d.primeFactorsList:ℝ)| ≤ 2
+    rw [abs_of_nonneg (Nat.cast_nonneg _)]
+    exact_mod_cast triplePenalty_le_two y d.primeFactorsList
+  have hk := Finset.sum_le_sum ht
+  simp only [Finset.sum_const,nsmul_eq_mul] at hk
+  have hc : (D.card:ℝ) ≤ (r.primeFactorsList.length.choose 3:ℕ) := by exact_mod_cast hcard
+  linarith only [hk,hc]
+
+private theorem rough_length_cap (r z : ℕ) (hr : 0<r) (hz : z<r.minFac) (hc : r<(z+1)^11) :
+    r.primeFactorsList.length ≤ 10 := by
+  have hprod : (z+1)^r.primeFactorsList.length ≤ r.primeFactorsList.prod := by
+    apply List.pow_length_le_prod
+    intro q hq
+    exact hz.trans_le (Nat.minFac_le_of_dvd (Nat.prime_of_mem_primeFactorsList hq).two_le (Nat.dvd_of_mem_primeFactorsList hq))
+  rw [Nat.prod_primeFactorsList hr.ne'] at hprod
+  by_contra! h
+  exact (Nat.not_lt_of_ge ((Nat.pow_le_pow_right (by omega : 0<z+1) (by omega : 11≤r.primeFactorsList.length)).trans hprod)) hc
+
+private theorem split_prime_list (l : List ℕ) (z : ℕ) (hl : ∀ p ∈ l, p.Prime) :
+    ∃ s t : ℕ, l.prod=s*t ∧ 0<s ∧ 0<t ∧
+      (∀ p : ℕ, p.Prime → p ∣ s → p≤z) ∧ (∀ p : ℕ, p.Prime → p ∣ t → z<p) := by
+  induction l with
+  | nil => exact ⟨1,1,by simp,by decide,by decide,fun p hp hd => (hp.not_dvd_one hd).elim,fun p hp hd => (hp.not_dvd_one hd).elim⟩
+  | cons a l ih =>
+    have ha := hl a (by simp)
+    obtain ⟨s,t,he,hs,ht,h₁,h₂⟩ := ih (fun p hp => hl p (List.mem_cons_of_mem _ hp))
+    by_cases hz : a≤z
+    · refine ⟨a*s,t,by simp only [List.prod_cons,he,mul_assoc],Nat.mul_pos ha.pos hs,ht,?_,h₂⟩
+      intro p hp hd
+      rcases hp.dvd_mul.mp hd with h|h
+      · exact ((Nat.prime_dvd_prime_iff_eq hp ha).mp h).le.trans hz
+      · exact h₁ p hp h
+    · refine ⟨s,a*t,by simp only [List.prod_cons,he]; ring,hs,Nat.mul_pos ha.pos ht,h₁,?_⟩
+      intro p hp hd
+      rcases hp.dvd_mul.mp hd with h|h
+      · rw [(Nat.prime_dvd_prime_iff_eq hp ha).mp h]; omega
+      · exact h₂ p hp h
+
+-- The coefficient bound is independent of the total divisor count of the modulus.
+theorem chen_coefficient_bounded (N z y r : ℕ) (hr : 0<r) (hrN : r≤N) (hcut : N<(z+1)^11) :
+    |shiftDiv (chenDivisorInput N z y) r| ≤ 121 := by
+  obtain ⟨s,t,he,hs,ht,h₁,h₂⟩ := split_prime_list r.primeFactorsList z (fun _ hp => Nat.prime_of_mem_primeFactorsList hp)
+  rw [Nat.prod_primeFactorsList hr.ne'] at he
+  have hc : s.Coprime t := by
+    by_contra hn
+    obtain ⟨p,hp,hs',ht'⟩ := Nat.Prime.not_coprime_iff_dvd.mp hn
+    exact (h₂ p hp ht').not_ge (h₁ p hp hs')
+  have hs' (p : ℕ) (hp : p ∈ s.primeFactors) := h₁ p (Nat.mem_primeFactors.mp hp).1 (Nat.mem_primeFactors.mp hp).2.1
+  rw [he,chen_shift_smooth_factor N z y s t hs ht hc hs',abs_mul]
+  have hm : |(ArithmeticFunction.moebius s:ℝ)| ≤ 1 := by exact_mod_cast ArithmeticFunction.abs_moebius_le_one (n:=s)
+  refine (mul_le_of_le_one_left (abs_nonneg _) hm).trans ?_
+  by_cases ht₁ : t=1
+  · rw [ht₁,shiftDiv_sum_mul]
+    norm_num [chenDivisorInput]
+  have ht₂ : 2≤t := by omega
+  have hz := h₂ t.minFac (Nat.minFac_prime ht₁) (Nat.minFac_dvd t)
+  have htR : t≤r := by rw [he]; exact Nat.le_of_dvd (Nat.mul_pos hs ht) (dvd_mul_left t s)
+  have htN := htR.trans hrN
+  have hlen := rough_length_cap t z ht hz (htN.trans_lt hcut)
+  have hchoose : t.primeFactorsList.length.choose 3 ≤ 120 :=
+    (Nat.choose_le_choose 3 hlen).trans_eq (by decide)
+  have htri := switched_transform_bound y t ht
+  have hb : |bandAtom y t| ≤ 1 := by
+    change |(if t.Prime ∧ t<y then (1:ℝ) else 0)| ≤ 1
+    split <;> norm_num
+  have hh := congrArg abs (chen_rough_coefficient N z y t ht₂ htN hz)
+  rw [abs_mul,abs_of_pos (by norm_num : (0:ℝ)<2)] at hh
+  have hsum := abs_sub (-bandAtom y t) (shiftDiv (switchedTriple y) t)
+  rw [abs_neg] at hsum
+  have hC : (t.primeFactorsList.length.choose 3:ℝ) ≤ 120 := by exact_mod_cast hchoose
+  linarith only [hh,hsum,hb,htri,hC]
+
+-- A band of shifted moduli costs its width, even when some of its moduli have many divisors.
+theorem chen_shifted_divisor_band (L N z y D R U t : ℕ) (x : ℚ) (θ : ℝ)
+    (ht : 0<t) (ht5 : t^5≤L) (hU : U*t^2≤L) (hlo : t^2*R≤x.den) (hhi : x.den*R≤U)
+    (hθ : |θ-(x:ℝ)|≤1/(U:ℝ)^2) (hpow : 2≤(L:ℝ)^(2/5:ℝ)) (hlog : 1≤Real.log L)
+    (hRN : R≤N) (hcut : N < (z+1)^11) :
+    let a (r : ℕ) : ℂ := if D<r then (shiftDiv (chenDivisorInput N z y) r:ℂ) else 0
+    ‖∑ m ∈ Finset.Ioc 0 L, (ArithmeticFunction.vonMangoldt m:ℂ)*arithPhase (θ*m)*
+      divisorPrefix R a (m+2)‖*(t:ℝ) ≤ 5880600*((R-D:ℕ):ℝ)*(Real.log L)^4*L := by
+  intro a
+  have hR : (∑ r ∈ Finset.Icc 1 R, ‖a r‖) ≤ ((R-D:ℕ):ℝ)*121 := by
+    have hf (r : ℕ) (hr : r ∈ Finset.Icc 1 R) : ‖a r‖ ≤ if D<r then (121:ℝ) else 0 := by
+      by_cases hd : D<r
+      · simpa only [a,hd,↓reduceIte,Complex.norm_real,Real.norm_eq_abs] using
+          chen_coefficient_bounded N z y r (Finset.mem_Icc.mp hr).1 ((Finset.mem_Icc.mp hr).2.trans hRN) hcut
+      · simp [a,hd]
+    refine (Finset.sum_le_sum hf).trans_eq ?_
+    rw [←Finset.sum_filter]
+    have he : (Finset.Icc 1 R).filter (fun r => D<r) = Finset.Ioc D R := by
+      ext r; simp only [Finset.mem_filter,Finset.mem_Icc,Finset.mem_Ioc]; omega
+    rw [he,Finset.sum_const,Nat.card_Ioc,nsmul_eq_mul]
+  have ht2 : 0<t^2 := pow_pos ht _
+  have hU' := (Nat.le_mul_of_pos_right U ht2).trans hU
+  have hf := vaughan_shifted_divisors L R (t^2) U x θ a ht2 hlo hhi hU' hθ hpow hlog
+  have h := mul_le_mul_of_nonneg_right (hf.trans (mul_le_mul_of_nonneg_right hR (fullLambdaBudget_nonneg ..))) (Nat.cast_nonneg t (α:=ℝ))
+  have hs := fullLambdaBudget_scale L U t ht ht5 hU
+  linarith only [h,mul_le_mul_of_nonneg_left hs (show (0:ℝ)≤((R-D:ℕ):ℝ)*121 by positivity)]
+
 end Conjectures.Goldbach.ChenWindow
