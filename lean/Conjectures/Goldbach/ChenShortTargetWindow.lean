@@ -19628,6 +19628,631 @@ theorem chen_dispersion_transfer {ι : Type*} (S : Finset ℕ) (I : Finset ι) (
   change Z≤M^2
   exact (Real.sq_sqrt hz).symm.le.trans (pow_le_pow_left₀ hz'.le hn 2)
 
+
+open MathlibNt.SieveTheory.LinearSieve in
+private theorem rosser_even_vanish (z y D r : ℕ) (hz : 2≤z) (Q V : ℕ→ℕ)
+    (hQ : ∀ s∈chenBandPrimes z y,Q s∣chenOddProduct z) (hr : ¬Nat.Coprime 2 r) :
+    rosserChenCoeff z y D Q V r=0 := by
+  classical
+  have hP : Nat.Coprime 2 (chenOddProduct z) := Taske724d7d203de1af512de02c5_chen_A1_lower_aux_oddProd_coprime_two _
+  have hlow : lowerRosserWeight (chenOddProduct z) D r=0 := by
+    unfold lowerRosserWeight
+    rw [if_neg (fun h => hr (hP.coprime_dvd_right (Nat.dvd_of_mem_divisors h.1)))]
+  have he : (chenBandPrimes z y).filter (fun s => s∣r ∧ r/s∣Q s)=∅ := by
+    apply eq_empty_iff_forall_notMem.mpr; intro s hs
+    obtain ⟨hb,hd,hq⟩ := mem_filter.mp hs
+    have hs₀ := (mem_Ioc.mp (mem_filter.mp hb).1).1
+    have hsp := (mem_filter.mp hb).2
+    have h₂ : Nat.Coprime 2 s := Nat.prime_two.coprime_iff_not_dvd.mpr
+      (fun hh => by have := (Nat.prime_dvd_prime_iff_eq Nat.prime_two hsp).mp hh; omega)
+    apply hr
+    simpa only [Nat.mul_div_cancel' hd] using h₂.mul_right (hP.coprime_dvd_right (hq.trans (hQ s hb)))
+  simp only [rosserChenCoeff,hlow,he,sum_empty,zero_div,sub_zero]
+
+open OAI.LargePrimeGaps GoldbachRoughFifth in
+theorem chen_actual_prime_sieve_mass (B ε : ℝ) (hB : 0<B) (hε : 0<ε) :
+    ∃ C : ℝ,0<C ∧ ∀ᶠ x : ℕ in atTop,∀ l u : ℕ,
+    x/2≤l → l≤u → u≤x+2 → l+4≤x+2 →
+    let Z := Taske724d7d203de1af512de02c5_z x
+    let y := Taske724d7d203de1af512de02c5_root x+1
+    let c := Taske724d7d203de1af512de02c5_a1-ε-
+      (1+Taske724d7d203de1af512de02c5_slack)*Taske724d7d203de1af512de02c5_a2/2
+    ((u:ℝ)-l)*c*Taske724d7d203de1af512de02c5_V Z ≤
+      (∑ p∈Ioc l u,bvPrimeWeight p*rosserChenPart (Z-1) y (roughLevel x) (p+2) (chenActualQ x) (mediumLevel x))+
+        C*((x+2:ℕ):ℝ)*(Real.log ((x+2:ℕ):ℝ))^(-B) := by
+  classical
+  obtain ⟨C,hC,h⟩ := chen_prime_sieve_residue_union B hB
+  refine ⟨C,hC,?_⟩
+  filter_upwards [h,actual_rosser_data,chen_actual_rosser_density ε hε,
+    Taske724d7d203de1af512de02c5_chen_A1_lower_aux_D_le_rpow,eventually_ge_atTop (1000:ℕ)] with x h hdata hdens hlev hx
+  intro l u hl hu hx' hlu Z y c
+  let R := roughLevel x
+  let S := (Ioc 0 R).filter (fun r => Nat.Coprime 2 r)
+  let w := rosserChenCoeff (Z-1) y R (chenActualQ x) (mediumLevel x)
+  let G (p : ℕ) := ∑ r∈S,if r∣p+2 then w r else 0
+  have hz : 3≤Z := (Taske724d7d203de1af512de02c5_chen_A1_lower_aux_z_bounds hx).1
+  have hb := actual_band x (by omega : 0<Z)
+  have heP : chenOddProduct (Z-1)=roughProduct x := by dsimp only [Z,roughProduct,chenOddProduct]; rw [Nat.sub_add_cancel (show 1≤_ by omega)]
+  have hQ (s : ℕ) (hs : s∈chenBandPrimes (Z-1) y) : chenActualQ x s∣chenOddProduct (Z-1) := heP.symm ▸ (hdata.2.2 s (hb ▸ hs)).1
+  have hV (s : ℕ) (hs : s∈chenBandPrimes (Z-1) y) : s*mediumLevel x s≤R := (hdata.2.2 s (hb ▸ hs)).2.2.2
+  have hR : (R:ℝ)≤((l+4:ℕ):ℝ)^(999/2000:ℝ) := hlev.trans (Real.rpow_le_rpow (Nat.cast_nonneg _)
+    (by exact_mod_cast (show Taske724d7d203de1af512de02c5_chen_A1_lower_aux_l x≤l+4 by unfold Taske724d7d203de1af512de02c5_chen_A1_lower_aux_l; omega)) (by norm_num))
+  have hh := h l u R 1 R (by omega) hu hx' hlu hR (by decide) (by simp) S {0} w 1
+    (fun r hr => mem_Icc.mpr (mem_Ioc.mp (mem_filter.mp hr).1))
+    (fun r hr => (mem_filter.mp hr).2) (by norm_num)
+    (fun r hr => rosser_coeff_height r _ _ _ (mem_Ioc.mp (mem_filter.mp hr).1).1 _ _ hQ) (by simp)
+  have heS : (∑ r∈S,w r/r.totient)=∑ r∈Icc 1 R,w r/r.totient := by
+    apply sum_subset (fun r hr => mem_Icc.mpr (mem_Ioc.mp (mem_filter.mp hr).1))
+    intro r hr hn
+    have hcop : ¬Nat.Coprime 2 r := fun hc => hn (mem_filter.mpr ⟨mem_Ioc.mpr (mem_Icc.mp hr),hc⟩)
+    rw [show w r=0 from rosser_even_vanish _ _ _ r (by omega) _ _ hQ hcop,zero_div]
+  have he (p : ℕ) (hp : p∈Ioc l u) : bvPrimeWeight p*G p=bvPrimeWeight p*
+      rosserChenPart (Z-1) y R (p+2) (chenActualQ x) (mediumLevel x) := by
+    by_cases hpr : p.Prime
+    · have hpl := (mem_Ioc.mp hp).1
+      have hc : Nat.Coprime 2 (p+2) := Nat.prime_two.coprime_iff_not_dvd.mpr (fun hh => by
+        have hd := (Nat.dvd_add_iff_left (dvd_refl 2)).mpr hh
+        have he := (Nat.prime_dvd_prime_iff_eq Nat.prime_two hpr).mp hd
+        omega)
+      exact congrArg (fun t => bvPrimeWeight p*t) (rosser_level_exact (p+2) _ _ R (by omega) hc _ _ hV)
+    · simp [bvPrimeWeight,hpr]
+  have hp1 : (Ioc l u).filter (fun p => Nat.mod p 1∈({0}:Finset ℕ))=Ioc l u :=
+    filter_true_of_mem (fun p _ => mem_singleton.mpr (Nat.mod_one p))
+  have hr1 : S.filter (fun r => Nat.Coprime 1 r)=S := filter_true_of_mem (fun _ _ => Nat.coprime_one_left _)
+  dsimp only at hh
+  rw [hp1,hr1] at hh
+  simp only [card_singleton,Nat.totient_one,Nat.cast_one,mul_one,div_one,Nat.divisors_one,one_mul] at hh
+  change |(∑ p∈Ioc l u,bvPrimeWeight p*G p)-((u:ℝ)-l)*(∑ r∈S,w r/r.totient)|≤_ at hh
+  rw [heS,sum_congr rfl he] at hh
+  have hmass := (abs_le.mp hh).1
+  have hf := mul_le_mul_of_nonneg_left hdens (sub_nonneg.mpr (by exact_mod_cast hu : (l:ℝ)≤u))
+  change ((u:ℝ)-l)*(c*Taske724d7d203de1af512de02c5_V Z) ≤ _ at hf
+  linarith only [hmass,hf]
+
+-- Coincident products in the squared dispersion sum are counted by their
+-- divisors. There is no square of the sieve level in this term, even for one start.
+theorem chen_dispersion_diagonal (L H : ℕ) (K N R S : Finset ℕ)
+    (w : ℕ→ℕ→ℂ) (W : ℝ) (hW : 0≤W) (hw : ∀ r∈R,∀ s∈S,‖w r s‖≤W) :
+    let I := Ioc L (L+H)
+    let P := (K×ˢN).filter (fun t => t.1*t.2∈I)
+    let G (r n : ℕ) := ∑ s∈S,if r*s∣n+2 then w r s else 0
+    (∑ t∈P,∑ r∈R,‖G r (t.1*t.2)‖^2)≤
+      ∑ n∈I,(n.divisors.card:ℝ)*((n+2).divisors.card:ℝ)^3*W^2 := by
+  classical
+  intro I P G
+  let key (t : ℕ×ℕ) := t.1*t.2
+  have maps (t : ℕ×ℕ) (ht : t∈P) : key t∈I := (mem_filter.mp ht).2
+  have hsub (r n : ℕ) : (S.filter (fun s => r*s∣n+2))⊆(n+2).divisors := by
+    intro s hs; exact Nat.mem_divisors.mpr ⟨(dvd_mul_left s r).trans (mem_filter.mp hs).2,by omega⟩
+  have hpt (r n : ℕ) (hr : r∈R) : ‖G r n‖≤((n+2).divisors.card:ℝ)*W := by
+    dsimp only [G]; rw [←sum_filter]
+    apply (norm_sum_le ..).trans
+    have hb := sum_le_sum (s:=S.filter (fun s => r*s∣n+2)) (fun s hs => hw r hr s (mem_filter.mp hs).1)
+    rw [sum_const,nsmul_eq_mul] at hb
+    exact hb.trans (mul_le_mul_of_nonneg_right (by exact_mod_cast card_le_card (hsub r n)) hW)
+  have hrow (n : ℕ) : (∑ r∈R,‖G r n‖^2)≤((n+2).divisors.card:ℝ)^3*W^2 := by
+    let D := R.filter (fun r => r∣n+2)
+    have hzero (r : ℕ) (hr : r∈R) (hn : r∉D) : G r n=0 := by
+      apply sum_eq_zero; intro s _
+      exact if_neg (fun hh => hn (mem_filter.mpr ⟨hr,(dvd_mul_right r s).trans hh⟩))
+    rw [←sum_subset (show D⊆R from filter_subset ..) (fun r hr hn => show ‖G r n‖^2=0 by rw [hzero r hr hn]; norm_num)]
+    have hb := sum_le_sum (s:=D) (fun r hr => pow_le_pow_left₀ (norm_nonneg _) (hpt r n (mem_filter.mp hr).1) 2)
+    rw [sum_const,nsmul_eq_mul] at hb
+    have hd : D⊆(n+2).divisors := fun r hr => Nat.mem_divisors.mpr ⟨(mem_filter.mp hr).2,by omega⟩
+    exact hb.trans ((mul_le_mul_of_nonneg_right (by exact_mod_cast card_le_card hd : (D.card:ℝ)≤(n+2).divisors.card) (sq_nonneg _)).trans_eq (by ring))
+  rw [←sum_fiberwise_of_maps_to maps]
+  apply sum_le_sum; intro n hn
+  let F := P.filter (fun t => key t=n)
+  have hn₀ : 0<n := lt_of_le_of_lt (Nat.zero_le _) (mem_Ioc.mp hn).1
+  have hd : F⊆n.divisorsAntidiagonal := fun t ht => Nat.mem_divisorsAntidiagonal.mpr ⟨(mem_filter.mp ht).2,hn₀.ne'⟩
+  have hh := sum_le_sum (s:=F) (fun t ht => show (∑ r∈R,‖G r (t.1*t.2)‖^2)≤((n+2).divisors.card:ℝ)^3*W^2 by
+    rw [show t.1*t.2=n from (mem_filter.mp ht).2]; exact hrow n)
+  rw [sum_const,nsmul_eq_mul] at hh
+  have hc : F.card≤n.divisors.card := (card_le_card hd).trans_eq (by rw [←Nat.map_div_right_divisors,card_map])
+  exact hh.trans ((mul_le_mul_of_nonneg_right (by exact_mod_cast hc : (F.card:ℝ)≤n.divisors.card) (by positivity)).trans_eq (by ring))
+
+private theorem dispersion_overlap (U H m i j : ℕ) (hi : H ≤ m*i) (hj : H ≤ m*j)
+    (hi' : m*i≤U) (hj' : m*j≤U) :
+    ((range U).filter (fun u => u < m*i ∧ m*i≤u+H ∧ u < m*j ∧ m*j≤u+H)).card =
+      H-m*(max i j-min i j) := by
+  have he : (range U).filter (fun u => u < m*i ∧ m*i≤u+H ∧ u < m*j ∧ m*j≤u+H)=
+      Ico (max (m*i) (m*j)-H) (min (m*i) (m*j)) := by
+    ext u; simp only [mem_filter,mem_range,mem_Ico]; omega
+  rw [he,Nat.card_Ico,Nat.mul_sub,mul_max_of_nonneg _ _ (Nat.zero_le m),mul_min_of_nonneg _ _ (Nat.zero_le m)]
+  omega
+
+-- The full mean over translates leaves a triangular weight depending only
+-- on the difference of the two cofactor indices. Its support has width H/m.
+theorem chen_dispersion_overlap_form (U H m : ℕ) (N : Finset ℕ) (F : ℕ→ℂ)
+    (hrange : ∀ i∈N,H ≤ m*i ∧ m*i≤U) :
+    ((∑ u∈range U,‖∑ i∈N.filter (fun i => u < m*i ∧ m*i≤u+H),F i‖^2:ℝ):ℂ)=
+      ∑ i∈N,∑ j∈N,((H-m*(max i j-min i j):ℕ):ℂ)*(F i*(starRingEnd ℂ) (F j)) := by
+  classical
+  let x (u i : ℕ) := if u < m*i ∧ m*i≤u+H then F i else 0
+  have hnorm (u : ℕ) : ((‖∑ i∈N.filter (fun i => u < m*i ∧ m*i≤u+H),F i‖^2:ℝ):ℂ)=
+      ∑ i∈N,∑ j∈N,x u i*(starRingEnd ℂ) (x u j) := by
+    rw [sum_filter]
+    change ((‖∑ i∈N,x u i‖^2:ℝ):ℂ)=_
+    rw [Complex.ofReal_pow,←Complex.mul_conj',map_sum,sum_mul]
+    simp only [mul_sum]
+  rw [Complex.ofReal_sum,sum_congr rfl (fun u _ => hnorm u),sum_comm]
+  apply sum_congr rfl; intro i hi
+  rw [sum_comm]; apply sum_congr rfl; intro j hj
+  have hh (u : ℕ) : x u i*(starRingEnd ℂ) (x u j)=
+      if u < m*i ∧ m*i≤u+H ∧ u < m*j ∧ m*j≤u+H then F i*(starRingEnd ℂ) (F j) else 0 := by
+    have he : (u < m*i ∧ m*i≤u+H ∧ u < m*j ∧ m*j≤u+H) ↔
+        (u < m*i ∧ m*i≤u+H) ∧ (u < m*j ∧ m*j≤u+H) := and_assoc.symm
+    by_cases h₁ : u < m*i ∧ m*i≤u+H <;> by_cases h₂ : u < m*j ∧ m*j≤u+H <;> simp [he,x,h₁,h₂]
+  simp_rw [hh]; rw [←sum_filter,sum_const,nsmul_eq_mul,dispersion_overlap U H m i j (hrange i hi).1 (hrange j hj).1 (hrange i hi).2 (hrange j hj).2]
+
+private theorem unit_of_shifted_product (d m n : ℕ) (hc : Nat.Coprime 2 d) (h : d∣m*n+2) : d.Coprime m := by
+  let g := d.gcd m
+  have hg : g∣m*n := (Nat.gcd_dvd_right d m).trans (dvd_mul_right m n)
+  exact Nat.eq_one_of_dvd_coprimes hc ((Nat.dvd_add_iff_right hg).mpr ((Nat.gcd_dvd_left d m).trans h)) (Nat.gcd_dvd_left ..)
+
+private theorem cancel_shifted_products (d m i j : ℕ) (hc : Nat.Coprime 2 d)
+    (hi : d∣m*i+2) (hj : d∣m*j+2) : Nat.ModEq d i j := by
+  have hz := (Nat.modEq_zero_iff_dvd.mpr hi).trans (Nat.modEq_zero_iff_dvd.mpr hj).symm
+  exact Nat.ModEq.cancel_left_of_coprime (unit_of_shifted_product d m i hc hi) (Nat.ModEq.add_right_cancel' 2 hz)
+
+-- For each pair of distinct columns the inner row is a single residue class.
+-- Along it the phase step is r²*s*t times the reduced column difference.
+theorem chen_dispersion_phase_step (r s t a b i j : ℕ) (ha : a≤b) (hi : i≤j)
+    (hs : Nat.Coprime 2 (r*s)) (ht : Nat.Coprime 2 (r*t))
+    (hai : r*s∣a*i+2) (haj : r*t∣a*j+2) (hbi : r*s∣b*i+2) (hbj : r*t∣b*j+2) :
+    ∃ k l : ℕ, j-i=(r*(s.gcd t))*k ∧ b-a=(r*(s.lcm t))*l ∧
+      (b-a)*(j-i)=r^2*s*t*k*l := by
+  let d := r*s.gcd t
+  have hd₁ : d∣r*s := Nat.mul_dvd_mul_left r (Nat.gcd_dvd_left s t)
+  have hd₂ : d∣r*t := Nat.mul_dvd_mul_left r (Nat.gcd_dvd_right s t)
+  have hn := cancel_shifted_products d a i j (hs.coprime_dvd_right hd₁) (hd₁.trans hai) (hd₂.trans haj)
+  have hm₁ := cancel_shifted_products (r*s) i a b hs (by simpa only [mul_comm i a] using hai) (by simpa only [mul_comm i b] using hbi)
+  have hm₂ := cancel_shifted_products (r*t) j a b ht (by simpa only [mul_comm j a] using haj) (by simpa only [mul_comm j b] using hbj)
+  have hm := Nat.modEq_and_modEq_iff_modEq_lcm.mp ⟨hm₁,hm₂⟩
+  rw [Nat.lcm_mul_left] at hm
+  obtain ⟨k,hk⟩ := (Nat.modEq_iff_dvd' hi).mp hn
+  obtain ⟨l,hl⟩ := (Nat.modEq_iff_dvd' ha).mp hm
+  refine ⟨k,l,hk,hl,?_⟩
+  rw [hk,hl]; dsimp only [d]
+  calc _ = r^2*(s.gcd t*s.lcm t)*k*l := by ring
+       _ = _ := by rw [Nat.gcd_mul_lcm]; ring
+
+private def dispersionClass (s t i j m : ℕ) : Prop := s∣m*i+2 ∧ t∣m*j+2
+
+private instance (s t i j m : ℕ) : Decidable (dispersionClass s t i j m) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+private theorem dispersion_class_period (s t i j m : ℕ) :
+    dispersionClass s t i j (m+s.lcm t) ↔ dispersionClass s t i j m := by
+  unfold dispersionClass
+  rw [add_mul,add_mul,show m*i+s.lcm t*i+2=m*i+2+s.lcm t*i by omega,
+    show m*j+s.lcm t*j+2=m*j+2+s.lcm t*j by omega,
+    Nat.dvd_add_left ((Nat.dvd_lcm_left s t).trans (dvd_mul_right ..)),
+    Nat.dvd_add_left ((Nat.dvd_lcm_right s t).trans (dvd_mul_right ..))]
+
+private theorem dispersion_class_one (A B s t i j : ℕ) (hB : B ≤ s.lcm t)
+    (hs : Nat.Coprime 2 s) (ht : Nat.Coprime 2 t) :
+    ((range B).filter (fun n => dispersionClass s t i j (A+n))).card≤1 := by
+  classical
+  apply card_le_one.mpr
+  intro a ha b hb
+  obtain ⟨ha,hai,haj⟩ := mem_filter.mp ha
+  obtain ⟨hb,hbi,hbj⟩ := mem_filter.mp hb
+  have h₁ := cancel_shifted_products s i (A+a) (A+b) hs (by simpa only [mul_comm i] using hai) (by simpa only [mul_comm i] using hbi)
+  have h₂ := cancel_shifted_products t j (A+a) (A+b) ht (by simpa only [mul_comm j] using haj) (by simpa only [mul_comm j] using hbj)
+  have he := Nat.ModEq.add_left_cancel' A (Nat.modEq_and_modEq_iff_modEq_lcm.mp ⟨h₁,h₂⟩)
+  simpa only [Nat.ModEq,Nat.mod_eq_of_lt ((mem_range.mp ha).trans_le hB),Nat.mod_eq_of_lt ((mem_range.mp hb).trans_le hB)] using he
+
+open OAI.Problem337 in
+private theorem dispersion_row_fourier (A B s t i j d H : ℕ) (hs₀ : 0<s) (ht₀ : 0<t) (hd : 0<d)
+    (hs : Nat.Coprime 2 s) (ht : Nat.Coprime 2 t) (hsize : B*d≤H) (θ : ℝ) :
+    ‖∑ n∈range B,if dispersionClass s t i j (A+n) then (RealPhase.phase θ)^((A+n)*d) else 0‖ ≤
+      rowCap H θ (s.lcm t*d) := by
+  classical
+  let L := s.lcm t
+  let ξ := RealPhase.phase θ
+  let v := ξ^(L*d)
+  let f (n : ℕ) := if dispersionClass s t i j (A+n) then ξ^((A+n)*d) else 0
+  have hn : ‖ξ‖=1 := RealPhase.norm_phase θ
+  have hv : ‖v‖=1 := by simp [v,norm_pow,hn]
+  have hL : 0<L := Nat.lcm_pos hs₀ ht₀
+  have hstep (n : ℕ) : f (n+L)=v*f n := by
+    dsimp only [f,v,L]; simp only [←Nat.add_assoc,dispersion_class_period,add_mul,pow_add]
+    by_cases h : dispersionClass s t i j (A+n) <;> simp [h,mul_comm]
+  have hpiece (b : ℕ) (hb : b≤L) : ‖∑ n∈range b,f n‖≤1 := by
+    apply (norm_sum_le ..).trans
+    have he (n : ℕ) : ‖f n‖=if dispersionClass s t i j (A+n) then (1:ℝ) else 0 := by
+      unfold f; split <;> simp [norm_pow,hn]
+    simp only [he,sum_boole]
+    exact_mod_cast dispersion_class_one A b s t i j hb hs ht
+  have hh := phase_blocks f L v hstep (B/L) (Nat.mod B L)
+  simp only [natMod_library] at hh
+  rw [Nat.div_add_mod'] at hh
+  have hsum : ‖∑ n∈range B,f n‖≤‖∑ k∈range (B/L),v^k‖+1 := by
+    rw [hh]; apply (norm_add_le ..).trans
+    rw [norm_mul,norm_mul,norm_pow,hv,one_pow,one_mul]
+    exact add_le_add (mul_le_of_le_one_right (norm_nonneg _) (hpiece L le_rfl)) (hpiece _ (Nat.mod_lt B hL).le)
+  apply hsum.trans
+  apply add_le_add_left
+  have he (k : ℕ) : v^k=RealPhase.phase ((k:ℝ)*(θ*(L*d:ℕ))) := by
+    dsimp only [v,ξ]; rw [←RealPhase.phase_nat_mul,←RealPhase.phase_nat_mul]; congr 1; ring
+  have hb : ((B/L:ℕ):ℝ)≤(H:ℝ)/(L*d:ℕ) := by
+    apply (le_div_iff₀ (by exact_mod_cast Nat.mul_pos hL hd)).mpr
+    exact_mod_cast (show B/L*(L*d)≤H from (Nat.mul_assoc _ _ _).symm.le.trans
+      ((Nat.mul_le_mul_right d (Nat.div_mul_le_self B L)).trans hsize))
+  simp_rw [he]
+  exact (RealPhase.norm_sum_phase_le_envelope _ _).trans (RealTypeI.geometric_envelope_le_truncated_real _ _ _ hb)
+
+-- A triangular overlap is the sum of initial segments. Each segment on this
+-- simultaneous residue class has the same frequency (lcm s t) * d.
+open OAI.Problem337 in
+theorem chen_dispersion_row_triangle (A B s t i j d H : ℕ) (hA : 0<A)
+    (hs₀ : 0<s) (ht₀ : 0<t) (hd : 0<d) (hs : Nat.Coprime 2 s) (ht : Nat.Coprime 2 t) (θ : ℝ) :
+    ‖∑ n∈range B,((H-(A+n)*d:ℕ):ℂ)*
+      (if dispersionClass s t i j (A+n) then (RealPhase.phase θ)^((A+n)*d) else 0)‖ ≤
+      (H:ℝ)*rowCap H θ (s.lcm t*d) := by
+  classical
+  let f (n : ℕ) := if dispersionClass s t i j (A+n) then (RealPhase.phase θ)^((A+n)*d) else 0
+  let b (h : ℕ) := min B ((h/d+1)-A)
+  have hp (n : ℕ) : ((H-(A+n)*d:ℕ):ℂ)*f n=∑ h∈range H,if (A+n)*d≤h then f n else 0 := by
+    rw [←sum_filter,show (range H).filter (fun h => (A+n)*d≤h)=Ico ((A+n)*d) H by
+      ext h; simp only [mem_filter,mem_range,mem_Ico]; tauto,sum_const,Nat.card_Ico,nsmul_eq_mul]
+  have he (h : ℕ) : (range B).filter (fun n => (A+n)*d≤h)=range (b h) := by
+    ext n; simp only [mem_filter,mem_range,b,lt_min_iff,Nat.le_div_iff_mul_le hd]
+    have := Nat.le_div_iff_mul_le hd (x:=A+n) (y:=h)
+    omega
+  have hb (h : ℕ) (hh : h∈range H) : b h*d≤H := by
+    have hb' : b h≤h/d := by
+      apply (min_le_right ..).trans
+      generalize h/d=k; omega
+    exact ((Nat.mul_le_mul_right d hb').trans (Nat.div_mul_le_self ..)).trans (mem_range.mp hh).le
+  change ‖∑ n∈range B,((H-(A+n)*d:ℕ):ℂ)*f n‖ ≤ _
+  simp_rw [hp]; rw [sum_comm]; simp_rw [←sum_filter,he]
+  apply (norm_sum_le ..).trans
+  have ht' := sum_le_sum (s:=range H) (fun h hh => dispersion_row_fourier A (b h) s t i j d H hs₀ ht₀ hd hs ht (hb h hh) θ)
+  simpa only [sum_const,card_range,nsmul_eq_mul] using ht'
+
+private def dispersionTriples (D K : ℕ) :=
+  ((Icc 1 D)×ˢ(Icc 1 D))×ˢ(Icc 1 K)
+
+private def dispersionIndex (p : (ℕ×ℕ)×ℕ) := p.1.1*p.1.2*p.2
+
+-- Each possible phase step v occurs at most tau(v)^2 times: the two moduli
+-- determine the reduced column difference by division.
+private theorem dispersion_step_count (D K : ℕ) (C : ℕ→ℝ) (hC : ∀ v,0≤C v)
+    (T : ℝ) (hT : ∀ v∈Ioc 0 (D^2*K),(v.divisors.card:ℝ)≤T) :
+    (∑ p∈dispersionTriples D K,C (dispersionIndex p)) ≤
+      T^2*∑ v∈Ioc 0 (D^2*K),C v := by
+  classical
+  let P := dispersionTriples D K
+  let V := Ioc 0 (D^2*K)
+  have hm (p : (ℕ×ℕ)×ℕ) (hp : p∈P) : dispersionIndex p∈V := by
+    obtain ⟨hg,hk⟩ := mem_product.mp hp
+    obtain ⟨hs,ht⟩ := mem_product.mp hg
+    have hs' := mem_Icc.mp hs; have ht' := mem_Icc.mp ht; have hk' := mem_Icc.mp hk
+    exact mem_Ioc.mpr ⟨Nat.mul_pos (Nat.mul_pos hs'.1 ht'.1) hk'.1,
+      (Nat.mul_le_mul (Nat.mul_le_mul hs'.2 ht'.2) hk'.2).trans_eq (by rw [sq])⟩
+  rw [←sum_fiberwise_of_maps_to hm,mul_sum]
+  apply sum_le_sum; intro v hv
+  let F := P.filter (fun p => dispersionIndex p=v)
+  have hinj : Set.InjOn Prod.fst (F:Set ((ℕ×ℕ)×ℕ)) := by
+    rintro ⟨⟨s,t⟩,k⟩ h ⟨⟨s',t'⟩,k'⟩ h' hst
+    obtain rfl : s=s' := congrArg Prod.fst hst
+    obtain rfl : t=t' := congrArg Prod.snd hst
+    have he := (mem_filter.mp h).2.trans (mem_filter.mp h').2.symm
+    have hh := mem_product.mp (mem_product.mp (mem_filter.mp h).1).1
+    have hk : k=k' := Nat.eq_of_mul_eq_mul_left (Nat.mul_pos (mem_Icc.mp hh.1).1 (mem_Icc.mp hh.2).1) he
+    rw [hk]
+  have hsub : F.image Prod.fst⊆v.divisors×ˢv.divisors := by
+    intro p hp
+    obtain ⟨⟨⟨s,t⟩,k⟩,h,rfl⟩ := mem_image.mp hp
+    have he : s*t*k=v := (mem_filter.mp h).2
+    have hp' := (mem_Ioc.mp hv).1.ne'
+    exact mem_product.mpr ⟨Nat.mem_divisors.mpr ⟨he ▸ (dvd_mul_right s t).trans (dvd_mul_right ..),hp'⟩,
+      Nat.mem_divisors.mpr ⟨he ▸ (dvd_mul_left t s).trans (dvd_mul_right ..),hp'⟩⟩
+  have hc : F.card≤v.divisors.card^2 := by
+    rw [←card_image_of_injOn hinj]; simpa only [card_product,sq] using card_le_card hsub
+  have hval : (∑ p∈F,C (dispersionIndex p))=F.card*C v := by
+    rw [sum_congr rfl (fun p hp => congrArg C (mem_filter.mp hp).2),sum_const,nsmul_eq_mul]
+  refine hval.le.trans (mul_le_mul_of_nonneg_right ?_ (hC v))
+  exact (by exact_mod_cast hc : (F.card:ℝ)≤(v.divisors.card:ℝ)^2).trans (pow_le_pow_left₀ (Nat.cast_nonneg _) (hT v hv) 2)
+
+open OAI.Problem337 in
+theorem chen_dispersion_triple_budget (D K H q : ℕ) (θ : ℝ) (a : ℤ)
+    (hq : 0<q) (hqH : q≤H) (hY : D^2*K≤H) (ha : IsCoprime a (q:ℤ))
+    (hθ : |θ-(a:ℝ)/q|≤1/(q:ℝ)^2) (T : ℝ) (hT : ∀ v∈Ioc 0 (D^2*K),(v.divisors.card:ℝ)≤T) :
+    (∑ p∈dispersionTriples D K,rowCap H θ (dispersionIndex p)) ≤
+      T^2*(8*((H:ℝ)/q+(D^2*K:ℕ)+q)*(1+Real.log (2*(H:ℝ)))+(D^2*K:ℕ)) := by
+  exact (dispersion_step_count D K _ (rowCap_nonneg H θ) T hT).trans
+    (mul_le_mul_of_nonneg_left (rowCap_sum H _ q θ a hq hqH hY ha hθ) (sq_nonneg _))
+
+open OAI.Problem337 in
+private noncomputable def dispersionCell (A B H s t i j : ℕ) (θ : ℝ) : ℂ :=
+  ∑ n∈range B,((H-(A+n)*(j-i):ℕ):ℂ)*
+    (if dispersionClass s t i j (A+n) then (RealPhase.phase θ)^((A+n)*(j-i)) else 0)
+
+private theorem dispersion_cell_zero (A B H s t i j : ℕ) (hij : i≤j) (hs : Nat.Coprime 2 s)
+    (θ : ℝ) (h : H≤A*(j-i) ∨ ¬s.gcd t∣j-i) : dispersionCell A B H s t i j θ=0 := by
+  classical
+  apply sum_eq_zero; intro n hn
+  rcases h with h|h
+  · have hm := h.trans (Nat.mul_le_mul_right (j-i) (Nat.le_add_right A n))
+    rw [Nat.sub_eq_zero_of_le hm,Nat.cast_zero,zero_mul]
+  · have hc : ¬dispersionClass s t i j (A+n) := by
+      rintro ⟨h₁,h₂⟩
+      have g₁ := Nat.gcd_dvd_left s t
+      have g₂ := Nat.gcd_dvd_right s t
+      exact h ((Nat.modEq_iff_dvd' hij).mp (cancel_shifted_products _ (A+n) i j (hs.coprime_dvd_right g₁) (g₁.trans h₁) (g₂.trans h₂)))
+    rw [if_neg hc,mul_zero]
+
+private theorem dispersion_column_budget (A B H s t i : ℕ) (N : Finset ℕ) (θ : ℝ)
+    (hA : 0<A) (hs : 0<s) (ht : 0<t) (hs' : Nat.Coprime 2 s) (ht' : Nat.Coprime 2 t) :
+    (∑ j∈N.filter (fun j => i<j),‖dispersionCell A B H s t i j θ‖) ≤
+      (H:ℝ)*∑ k∈Icc 1 (H/A),rowCap H θ (s*t*k) := by
+  classical
+  let g := s.gcd t
+  let J := N.filter (fun j => i<j)
+  let F := J.filter (fun j => A*(j-i)<H ∧ g∣j-i)
+  let f (j : ℕ) := (j-i)/g
+  have hg : 0<g := Nat.gcd_pos_of_pos_left t hs
+  have he (j : ℕ) (hj : j∈F) : g*f j=j-i := Nat.mul_div_cancel' (mem_filter.mp hj).2.2
+  have hsub : F.image f⊆Icc 1 (H/A) := by
+    apply image_subset_iff.mpr; intro j hj
+    obtain ⟨hj',hsize,_⟩ := mem_filter.mp hj
+    have hd := (mem_filter.mp hj').2
+    have hf : 0<f j := Nat.pos_of_mul_pos_left (show 0<g*f j by rw [he j hj]; omega)
+    refine mem_Icc.mpr ⟨hf,(Nat.le_div_iff_mul_le hA).mpr ?_⟩
+    have hfj : f j≤j-i := (Nat.le_mul_of_pos_left _ hg).trans_eq (he j hj)
+    simpa only [mul_comm (f j) A] using (Nat.mul_le_mul_left A hfj).trans hsize.le
+  have hinj : Set.InjOn f (F:Set ℕ) := by
+    intro j hj k hk hh
+    have hej := he j hj; have hek := he k hk
+    have h₁ := (mem_filter.mp (mem_filter.mp hj).1).2
+    have h₂ := (mem_filter.mp (mem_filter.mp hk).1).2
+    rw [hh] at hej; omega
+  have hs0 (j : ℕ) (hj : j∈J) (hn : j∉F) : ‖dispersionCell A B H s t i j θ‖=0 := by
+    have hh : ¬(A*(j-i)<H ∧ g∣j-i) := fun hh => hn (mem_filter.mpr ⟨hj,hh⟩)
+    rw [dispersion_cell_zero A B H s t i j (mem_filter.mp hj).2.le hs' θ (by by_cases ht : A*(j-i)<H; exact Or.inr (fun hd => hh ⟨ht,hd⟩); exact Or.inl (le_of_not_gt ht)),norm_zero]
+  change (∑ j∈J,_)≤_
+  rw [←sum_subset (show F⊆J from filter_subset ..) hs0]
+  have hc (j : ℕ) (hj : j∈F) : ‖dispersionCell A B H s t i j θ‖≤(H:ℝ)*rowCap H θ (s*t*f j) := by
+    have hd := (mem_filter.mp (mem_filter.mp hj).1).2
+    have hl : s.lcm t*(j-i)=s*t*f j := by
+      rw [←he j hj,←mul_assoc,mul_comm (s.lcm t) g,Nat.gcd_mul_lcm]
+    have hh := chen_dispersion_row_triangle A B s t i j (j-i) H hA hs ht (Nat.sub_pos_of_lt hd) hs' ht' θ
+    simpa only [dispersionCell,hl] using hh
+  refine (sum_le_sum hc).trans ?_
+  rw [←mul_sum]
+  refine mul_le_mul_of_nonneg_left ?_ (Nat.cast_nonneg H)
+  let C (k : ℕ) := rowCap H θ (s*t*k)
+  change (∑ j∈F,C (f j))≤∑ k∈_,C k
+  rw [←sum_image hinj]
+  exact sum_le_sum_of_subset_of_nonneg hsub (fun k _ _ => rowCap_nonneg ..)
+
+-- Absolute values here are taken after summing all allowed rows. The resulting
+-- bound still saves a power for two nonsmooth factors when D^2 is below A.
+theorem chen_dispersion_off_diagonal (A B H D q : ℕ) (S N : Finset ℕ) (θ : ℝ) (a : ℤ)
+    (hA : 0<A) (hS : S⊆Icc 1 D) (hs : ∀ s∈S,Nat.Coprime 2 s) (hq : 0<q) (hqH : q≤H)
+    (hsize : D^2*(H/A)≤H) (ha : IsCoprime a (q:ℤ)) (hθ : |θ-(a:ℝ)/q|≤1/(q:ℝ)^2)
+    (T : ℝ) (hT : ∀ v∈Ioc 0 (D^2*(H/A)),(v.divisors.card:ℝ)≤T) :
+    (∑ i∈N,∑ s∈S,∑ t∈S,∑ j∈N.filter (fun j => i<j),‖dispersionCell A B H s t i j θ‖) ≤
+      (N.card:ℝ)*H*T^2*(8*((H:ℝ)/q+(D^2*(H/A):ℕ)+q)*(1+Real.log (2*(H:ℝ)))+(D^2*(H/A):ℕ)) := by
+  classical
+  let K := H/A
+  let V := 8*((H:ℝ)/q+(D^2*K:ℕ)+q)*(1+Real.log (2*(H:ℝ)))+(D^2*K:ℕ)
+  let F (s t k : ℕ) := rowCap H θ (s*t*k)
+  have hnon (s t : ℕ) : 0≤∑ k∈Icc 1 K,F s t k := sum_nonneg (fun _ _ => rowCap_nonneg ..)
+  have htotal : (∑ s∈S,∑ t∈S,∑ k∈Icc 1 K,F s t k)≤T^2*V := by
+    have hh := chen_dispersion_triple_budget D K H q θ a hq hqH hsize ha hθ T hT
+    simp only [dispersionTriples,sum_product,dispersionIndex] at hh
+    exact (sum_le_sum (fun s _ => sum_le_sum_of_subset_of_nonneg hS (fun t _ _ => hnon s t))).trans
+      ((sum_le_sum_of_subset_of_nonneg hS (fun s _ _ => sum_nonneg (fun t _ => hnon s t))).trans hh)
+  have hrow (i : ℕ) : (∑ s∈S,∑ t∈S,∑ j∈N.filter (fun j => i<j),‖dispersionCell A B H s t i j θ‖) ≤ H*(T^2*V) := by
+    have hh := sum_le_sum (s:=S) (fun s hs₁ => sum_le_sum (s:=S) (fun t ht₁ =>
+      dispersion_column_budget A B H s t i N θ hA (mem_Icc.mp (hS hs₁)).1 (mem_Icc.mp (hS ht₁)).1 (hs s hs₁) (hs t ht₁)))
+    simp_rw [←mul_sum] at hh
+    exact hh.trans (mul_le_mul_of_nonneg_left htotal (Nat.cast_nonneg _))
+  have hh := sum_le_sum (s:=N) (fun i _ => hrow i)
+  rw [sum_const,nsmul_eq_mul] at hh
+  exact hh.trans_eq (by dsimp only [V,K]; ring)
+
+private noncomputable def dispersionGram (A B H : ℕ) (F : ℕ→ℕ→ℂ) (i j : ℕ) : ℂ :=
+  ∑ m∈range B,((H-(A+m)*(max i j-min i j):ℕ):ℂ)*(F (A+m) i*(starRingEnd ℂ) (F (A+m) j))
+
+private theorem dispersion_half_square (A B H U : ℕ) (N : Finset ℕ) (a : ℕ→ℂ) (F : ℕ→ℕ→ℂ)
+    (ha : ∀ m∈range B,‖a (A+m)‖≤1) (hI : ∀ m∈range B,∀ i∈N,H≤(A+m)*i ∧ (A+m)*i≤U) :
+    let Y (u m : ℕ) := ∑ i∈N.filter (fun i => u<(A+m)*i ∧ (A+m)*i≤u+H),F (A+m) i
+    (∑ u∈range U,‖∑ m∈range B,a (A+m)*Y u m‖^2) ≤
+      (B:ℝ)*((∑ i∈N,‖dispersionGram A B H F i i‖)+
+        2*∑ i∈N,∑ j∈N.filter (fun j => i<j),‖dispersionGram A B H F j i‖) := by
+  classical
+  intro Y
+  let G := dispersionGram A B H F
+  let Z := ∑ m∈range B,∑ u∈range U,‖Y u m‖^2
+  have hZ : 0≤Z := sum_nonneg (fun m _ => sum_nonneg (fun u _ => sq_nonneg _))
+  have hc (u : ℕ) : ‖∑ m∈range B,a (A+m)*Y u m‖^2≤(B:ℝ)*∑ m∈range B,‖Y u m‖^2 := by
+    have hh := (pow_le_pow_left₀ (norm_nonneg _) (norm_sum_le (range B) (fun m => a (A+m)*Y u m)) 2).trans sq_sum_le_card_mul_sum_sq
+    rw [card_range] at hh
+    exact hh.trans (mul_le_mul_of_nonneg_left (sum_le_sum (fun m hm => pow_le_pow_left₀ (norm_nonneg _)
+      (by rw [norm_mul]; exact mul_le_of_le_one_left (norm_nonneg _) (ha m hm)) 2)) (Nat.cast_nonneg _))
+  have htotal := sum_le_sum (s:=range U) (fun u _ => hc u)
+  rw [←mul_sum,sum_comm (s:=range U) (t:=range B)] at htotal
+  apply htotal.trans; apply mul_le_mul_of_nonneg_left _ (Nat.cast_nonneg _)
+  change Z≤_
+  have he : (Z:ℂ)=∑ i∈N,∑ j∈N,G i j := by
+    dsimp only [Z]; rw [Complex.ofReal_sum]
+    rw [sum_congr rfl (fun m hm => chen_dispersion_overlap_form U H (A+m) N (F (A+m)) (hI m hm)),sum_comm]
+    apply sum_congr rfl; intro i _
+    rw [sum_comm]; rfl
+  have hsym (i j : ℕ) : ‖G i j‖=‖G j i‖ := by
+    have hh : (starRingEnd ℂ) (G i j)=G j i := by
+      dsimp only [G,dispersionGram]; rw [map_sum]
+      apply sum_congr rfl; intro m _
+      rw [map_mul,map_mul,Complex.conj_conj,map_natCast,max_comm i j,min_comm i j]
+      ring
+    rw [←hh,Complex.norm_conj]
+  have hnorm : Z≤∑ i∈N,∑ j∈N,‖G i j‖ := calc
+    Z = ‖(Z:ℂ)‖ := by rw [Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hZ]
+    _ ≤ _ := by rw [he]; exact (norm_sum_le ..).trans (sum_le_sum (fun i _ => norm_sum_le ..))
+  let V (i j : ℕ) := if i<j then ‖G j i‖ else 0
+  have hv (i j : ℕ) : ‖G i j‖=(if i=j then ‖G i i‖ else 0)+V i j+V j i := by
+    rcases lt_trichotomy i j with h|rfl|h
+    · simp [V,h,h.ne,not_lt.mpr h.le,hsym i j]
+    · simp [V]
+    · simp [V,h,h.ne.symm,not_lt.mpr h.le]
+  have hh : (∑ i∈N,∑ j∈N,‖G i j‖)=(∑ i∈N,‖G i i‖)+
+      2*(∑ i∈N,∑ j∈N.filter (fun j => i<j),‖G j i‖) := by
+    rw [sum_congr rfl (fun i _ => sum_congr rfl (fun j _ => hv i j))]
+    simp only [sum_add_distrib]
+    have hd (i : ℕ) (hi : i∈N) : (∑ j∈N,if i=j then ‖G i i‖ else 0)=‖G i i‖ := by simp [hi]
+    rw [sum_congr rfl hd,sum_comm (f:=fun i j => V j i)]
+    simp only [sum_filter,V]; ring
+  exact hnorm.trans hh.le
+
+open OAI.Problem337 in
+private def dispersionFactor (θ : ℝ) (b w : ℕ→ℂ) (S : Finset ℕ) (m i : ℕ) : ℂ :=
+  b i*((RealPhase.phase θ)^(m*i))*(∑ s∈S,if s∣m*i+2 then w s else 0)
+
+open OAI.Problem337 in
+private theorem dispersion_factor_cross (A B H : ℕ) (S : Finset ℕ) (b w : ℕ→ℂ) (θ : ℝ)
+    (i j : ℕ) (hij : i<j) :
+    dispersionGram A B H (dispersionFactor θ b w S) j i =
+    (b j*(starRingEnd ℂ) (b i))*∑ s∈S,∑ t∈S,((starRingEnd ℂ) (w s)*w t)*dispersionCell A B H s t i j θ := by
+  classical
+  let ξ := RealPhase.phase θ
+  have hunit : ξ*(starRingEnd ℂ) ξ=1 := by rw [Complex.mul_conj']; simp [ξ,RealPhase.norm_phase]
+  have hdiff (m : ℕ) : ξ^(m*j)*(starRingEnd ℂ) (ξ^(m*i))=ξ^(m*(j-i)) := by
+    rw [show m*j=m*(j-i)+m*i by rw [←Nat.mul_add,Nat.sub_add_cancel hij.le],pow_add,map_pow,mul_assoc,←mul_pow,hunit,one_pow,mul_one]
+  let W (m i s : ℕ) := if s∣m*i+2 then w s else 0
+  let V (m : ℕ) := ((H-(A+m)*(j-i):ℕ):ℂ)
+  let K (s t m : ℕ) := V m*(if dispersionClass s t i j (A+m) then ξ^((A+m)*(j-i)) else 0)
+  have hf (m : ℕ) : V m*(dispersionFactor θ b w S (A+m) j*(starRingEnd ℂ) (dispersionFactor θ b w S (A+m) i))=
+      (b j*(starRingEnd ℂ) (b i))*∑ s∈S,∑ t∈S,((starRingEnd ℂ) (w s)*w t)*K s t m := by
+    change V m*((b j*ξ^((A+m)*j)*(∑ t∈S,W (A+m) j t))*(starRingEnd ℂ) (b i*ξ^((A+m)*i)*(∑ s∈S,W (A+m) i s)))=_
+    rw [map_mul,map_mul,map_sum]
+    rw [show V m*((b j*ξ^((A+m)*j)*(∑ t∈S,W (A+m) j t))*
+      ((starRingEnd ℂ) (b i)*(starRingEnd ℂ) (ξ^((A+m)*i))*(∑ s∈S,(starRingEnd ℂ) (W (A+m) i s))))=
+      (b j*(starRingEnd ℂ) (b i))*(V m*(ξ^((A+m)*j)*(starRingEnd ℂ) (ξ^((A+m)*i)))*
+      ((∑ s∈S,(starRingEnd ℂ) (W (A+m) i s))*(∑ t∈S,W (A+m) j t))) by ring,hdiff]
+    congr 1
+    simp only [sum_mul,mul_sum]
+    conv_lhs => rw [sum_comm]
+    apply sum_congr rfl; intro s _; apply sum_congr rfl; intro t _
+    by_cases hs : s∣(A+m)*i+2 <;> by_cases ht : t∣(A+m)*j+2 <;> simp [W,K,dispersionClass,hs,ht] <;> ring
+  dsimp only [dispersionGram]
+  rw [max_eq_left hij.le,min_eq_right hij.le]
+  change (∑ m∈range B,V m*_)=_
+  simp_rw [hf]; rw [←mul_sum,sum_comm]
+  congr 1; apply sum_congr rfl; intro s _
+  rw [sum_comm]; apply sum_congr rfl; intro t _
+  rw [←mul_sum]; rfl
+
+open OAI.Problem337 in
+theorem chen_short_sieved_bilinear_mean (A B H D q U : ℕ) (N S : Finset ℕ)
+    (a b w : ℕ→ℂ) (θ : ℝ) (c : ℤ) (hA : 0<A) (hS : S⊆Icc 1 D)
+    (hs : ∀ s∈S,Nat.Coprime 2 s) (hq : 0<q) (hqH : q≤H) (hsize : D^2*(H/A)≤H)
+    (hcop : IsCoprime c (q:ℤ)) (hθ : |θ-(c:ℝ)/q|≤1/(q:ℝ)^2)
+    (ha : ∀ m∈range B,‖a (A+m)‖≤1) (hb : ∀ i∈N,‖b i‖≤1) (hw : ∀ s∈S,‖w s‖≤1)
+    (hI : ∀ m∈range B,∀ i∈N,H≤(A+m)*i ∧ (A+m)*i≤U)
+    (T : ℝ) (hT : ∀ v∈Ioc 0 (D^2*(H/A)),(v.divisors.card:ℝ)≤T)
+    (hdiv : ∀ m∈range B,∀ i∈N,(((A+m)*i+2).divisors.card:ℝ)≤T) :
+    let F := dispersionFactor θ b w S
+    let Y (u m : ℕ) := ∑ i∈N.filter (fun i => u<(A+m)*i ∧ (A+m)*i≤u+H),F (A+m) i
+    let V := 8*((H:ℝ)/q+(D^2*(H/A):ℕ)+q)*(1+Real.log (2*(H:ℝ)))+(D^2*(H/A):ℕ)
+    (∑ u∈range U,‖∑ m∈range B,a (A+m)*Y u m‖^2) ≤ (B:ℝ)*N.card*H*T^2*(B+2*V) := by
+  classical
+  intro F Y V
+  have hf (m : ℕ) (hm : m∈range B) (i : ℕ) (hi : i∈N) : ‖F (A+m) i‖≤T := by
+    let n := (A+m)*i+2
+    let L := S.filter (fun s => s∣n)
+    have hsub : L⊆n.divisors := fun s h => Nat.mem_divisors.mpr ⟨(mem_filter.mp h).2,by dsimp [n]; omega⟩
+    have hsum := (norm_sum_le L w).trans (sum_le_sum (s:=L) (fun s hs => hw s (mem_filter.mp hs).1))
+    rw [sum_const,nsmul_eq_mul,mul_one] at hsum
+    change ‖b i*(RealPhase.phase θ)^((A+m)*i)*(∑ s∈S,if s∣n then w s else 0)‖≤_
+    rw [←sum_filter,norm_mul,norm_mul,norm_pow,RealPhase.norm_phase,one_pow,mul_one]
+    exact (mul_le_of_le_one_left (norm_nonneg _) (hb i hi)).trans
+      ((hsum.trans (by exact_mod_cast card_le_card hsub : (L.card:ℝ)≤n.divisors.card)).trans (hdiv m hm i hi))
+  have hdiag (i : ℕ) (hi : i∈N) : ‖dispersionGram A B H F i i‖≤B*(H*T^2) := by
+    dsimp only [dispersionGram]; simp only [max_self,min_self,Nat.sub_self,mul_zero,Nat.sub_zero]
+    have hh := (norm_sum_le (range B) _).trans (sum_le_sum (s:=range B) (fun m hm => show
+      ‖(H:ℂ)*(F (A+m) i*(starRingEnd ℂ) (F (A+m) i))‖≤(H:ℝ)*T^2 by
+      rw [norm_mul,norm_mul,Complex.norm_natCast,Complex.norm_conj,←sq]
+      exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (norm_nonneg _) (hf m hm i hi) 2) (Nat.cast_nonneg _)))
+    simpa only [sum_const,card_range,nsmul_eq_mul] using hh
+  have hd := sum_le_sum hdiag
+  rw [sum_const,nsmul_eq_mul] at hd
+  let E (s t i j : ℕ) := ‖dispersionCell A B H s t i j θ‖
+  have hcross (i : ℕ) (hi : i∈N) (j : ℕ) (hj : j∈N.filter (fun j => i<j)) :
+      ‖dispersionGram A B H F j i‖≤∑ s∈S,∑ t∈S,E s t i j := by
+    rw [dispersion_factor_cross A B H S b w θ i j (mem_filter.mp hj).2,norm_mul]
+    apply (mul_le_of_le_one_left (norm_nonneg _) (show _≤1 by
+      rw [norm_mul,Complex.norm_conj]; exact mul_le_one₀ (hb _ (mem_filter.mp hj).1) (norm_nonneg _) (hb _ hi))).trans
+    apply (norm_sum_le ..).trans; apply sum_le_sum; intro s hS'
+    apply (norm_sum_le ..).trans; apply sum_le_sum; intro t ht
+    rw [norm_mul,norm_mul,Complex.norm_conj]
+    exact mul_le_of_le_one_left (norm_nonneg _) (mul_le_one₀ (hw _ hS') (norm_nonneg _) (hw _ ht))
+  have hh := sum_le_sum (s:=N) (fun i hi => sum_le_sum (hcross i hi))
+  have he (i : ℕ) : (∑ j∈N.filter (fun j => i<j),∑ s∈S,∑ t∈S,E s t i j)=∑ s∈S,∑ t∈S,∑ j∈N.filter (fun j => i<j),E s t i j := by
+    rw [sum_comm]; apply sum_congr rfl; intro s _; rw [sum_comm]
+  rw [sum_congr rfl (fun i _ => he i)] at hh
+  have ho := hh.trans (chen_dispersion_off_diagonal A B H D q S N θ c hA hS hs hq hqH hsize hcop hθ T hT)
+  change _≤(N.card:ℝ)*H*T^2*V at ho
+  exact (dispersion_half_square A B H U N a F ha hI).trans
+    ((mul_le_mul_of_nonneg_left (add_le_add hd (mul_le_mul_of_nonneg_left ho (by norm_num : (0:ℝ)≤2))) (Nat.cast_nonneg B)).trans_eq (by ring))
+
+-- A power-saving mean square with an arbitrary bounded coefficient on each
+-- of the three factors. Here v^96 is the long scale and H can be of order v^48.
+open OAI.Problem337 in
+theorem chen_sieved_bilinear_power : ∀ᶠ v : ℕ in atTop,∀ A B H D q U : ℕ,∀ N S : Finset ℕ,
+    ∀ a b w : ℕ→ℂ,∀ θ : ℝ,∀ c : ℤ,0<A → S⊆Icc 1 D → (∀ s∈S,Nat.Coprime 2 s) →
+    v^8≤q → q*v^8≤H → D^2*v^8≤A → B*v^8≤H → 2*H≤v^100 → U+2≤v^100 →
+    IsCoprime c (q:ℤ) → |θ-(c:ℝ)/q|≤1/(q:ℝ)^2 →
+    (∀ m∈range B,‖a (A+m)‖≤1) → (∀ i∈N,‖b i‖≤1) → (∀ s∈S,‖w s‖≤1) →
+    (∀ m∈range B,∀ i∈N,H≤(A+m)*i ∧ (A+m)*i≤U) →
+    let F := dispersionFactor θ b w S
+    let Y (u m : ℕ) := ∑ i∈N.filter (fun i => u<(A+m)*i ∧ (A+m)*i≤u+H),F (A+m) i
+    (∑ u∈range U,‖∑ m∈range B,a (A+m)*Y u m‖^2)*(v:ℝ)^5 ≤
+      101*(B:ℝ)*N.card*(H:ℝ)^2 := by
+  filter_upwards [cofactor_short_height,eventually_ge_atTop (1:ℕ)] with v ht hv
+  intro A B H D q U N S a b w θ c hA hS hs hq hqH hD hB hH hU hcop hθ ha hb hw hI F Y
+  have hv₀ : 0<v := hv
+  have hv' : (1:ℝ)≤v := by exact_mod_cast hv
+  have hv0 : (0:ℝ)<v := by exact_mod_cast hv₀
+  have hq₀ := (pow_pos hv₀ 8).trans_le hq
+  have hqH' := (Nat.le_mul_of_pos_right q (pow_pos hv₀ 8)).trans hqH
+  let K := D^2*(H/A)
+  have hK : K*v^8≤H := calc
+    K*v^8 = H/A*(D^2*v^8) := by dsimp only [K]; ring
+    _ ≤ H/A*A := Nat.mul_le_mul_left _ hD
+    _ ≤ _ := Nat.div_mul_le_self ..
+  have hKH := (Nat.le_mul_of_pos_right K (pow_pos hv₀ 8)).trans hK
+  have htop (m : ℕ) (hm : m≤v^100) : (m.divisors.card:ℝ)≤v ∧ Real.log m≤v := by
+    have H := ht m hm
+    have hp : (v:ℝ)^(1/32:ℝ)≤v := (Real.rpow_le_rpow_of_exponent_le hv' (by norm_num : (1/32:ℝ)≤1)).trans_eq (Real.rpow_one _)
+    exact ⟨H.1.trans hp,H.2.trans hp⟩
+  let V := cellBudget H 1 K q
+  have hz := chen_short_sieved_bilinear_mean A B H D q U N S a b w θ c hA hS hs hq₀ hqH' hKH hcop hθ ha hb hw hI v
+    (fun n hn => (htop n (by have := (mem_Ioc.mp hn).2; omega)).1)
+    (fun m hm i hi => (htop _ (by have := (hI m hm i hi).2; omega)).1)
+  have hVdef : V=8*((H:ℝ)/q+K+q)*(1+Real.log (2*(H:ℝ)))+K := by simp only [V,cellBudget,one_mul]
+  rw [←hVdef] at hz
+  change (∑ u∈range U,‖∑ m∈range B,a (A+m)*Y u m‖^2)≤(B:ℝ)*N.card*H*(v:ℝ)^2*(B+2*V) at hz
+  have hcap := single_budget_saving H K q (v^4) (pow_pos hv₀ 4) (by convert hK using 1 <;> ring) (by convert hq using 1 <;> ring) (by convert hqH using 1 <;> ring)
+  have he : ((v^4:ℕ):ℝ)^2=(v:ℝ)^8 := by push_cast; ring
+  rw [he] at hcap
+  have hlog : Real.log (2*(H:ℝ))≤v := by simpa only [Nat.cast_mul,Nat.cast_ofNat] using (htop (2*H) hH).2
+  have hbase : (B:ℝ)*(v:ℝ)^8≤H := by exact_mod_cast hB
+  have hV : (B+2*V)*(v:ℝ)^8≤101*H*v := by
+    change V*(v:ℝ)^8≤_ at hcap
+    nlinarith only [hbase,hcap,mul_le_mul_of_nonneg_left hlog (Nat.cast_nonneg H),mul_le_mul_of_nonneg_left hv' (Nat.cast_nonneg H)]
+  have h := mul_le_mul_of_nonneg_right hz (by positivity : 0≤(v:ℝ)^5)
+  apply le_of_mul_le_mul_left (a:=(v:ℝ)) _ hv0
+  calc
+    (v:ℝ)*((∑ u∈range U,‖∑ m∈range B,a (A+m)*Y u m‖^2)*(v:ℝ)^5) ≤ _ := mul_le_mul_of_nonneg_left h hv0.le
+    _ = ((B:ℝ)*N.card*H)*((B+2*V)*(v:ℝ)^8) := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_left hV (by positivity)
+    _ = _ := by ring
+
 end
 
 end
