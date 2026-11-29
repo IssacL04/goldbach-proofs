@@ -9693,12 +9693,12 @@ private noncomputable def sixthTerm (J U n : ℕ) [NeZero J] : ℂ :=
      ZMod.dft (selbergCycle J U (U+2)) ((J/6*b.val:ℕ):ZMod J)^2)/(J:ℂ)
 
 
-private theorem sixthTerm_exact {J : ℕ} [NeZero J] (h6 : 6∣J) (U n : ℕ) :
-    let f := selbergCycle J U (U+2)
+private theorem sixthProjection {J : ℕ} [NeZero J] (h6 : 6∣J) (f : ZMod J → ℂ) (n : ℕ) :
     let idx := fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J)
-    freqPart (univ.image idx) (targetConvolution f f) (n:ZMod J) = sixthTerm J U n := by
+    freqPart (univ.image idx) (targetConvolution f f) (n:ZMod J) =
+      (∑ b : ZMod 6,ZMod.stdAddChar (b*(n:ZMod 6))*ZMod.dft f (idx b)^2)/(J:ℂ) := by
   classical
-  intro f idx
+  intro idx
   let d := J/6
   have hj : d*6=J := Nat.div_mul_cancel h6
   have hd : 0<d := by have := NeZero.pos J; omega
@@ -9736,8 +9736,13 @@ private theorem sixthTerm_exact {J : ℕ} [NeZero J] (h6 : 6∣J) (U n : ℕ) :
   change freqPart A F (n:ZMod J) = _
   rw [freqPart,ZMod.invDFT_apply]
   simp only [smul_eq_mul,hsum]
-  change (J:ℂ)⁻¹*_ = _/(J:ℂ)
   rw [div_eq_inv_mul]
+
+private theorem sixthTerm_exact {J : ℕ} [NeZero J] (h6 : 6∣J) (U n : ℕ) :
+    let f := selbergCycle J U (U+2)
+    let idx := fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J)
+    freqPart (univ.image idx) (targetConvolution f f) (n:ZMod J) = sixthTerm J U n := by
+  exact sixthProjection h6 (selbergCycle J U (U+2)) n
 
 private theorem freqPart_union_sub {J : ℕ} [NeZero J] (A B : Finset (ZMod J)) (F : ZMod J → ℂ) :
     freqPart (A∪B) F - freqPart B F = freqPart (A \ B) F := by
@@ -10641,11 +10646,292 @@ theorem chen_positive_fraction_windows : ∃ a d : ℝ, 0<a ∧ 0<d ∧ ∀ᶠ x
   intro H hH hHx rich windows
   have hxp : (0:ℝ)<x := by exact_mod_cast hH.trans_le hHx
   have hh := rich_target_blocks x H hH hHx rich (filter_subset _ _) (c*x)
-    (mul_nonneg hc.le hxp.le) (by change c*x≤2*(rich.card:ℝ); change c*x≤(rich.card:ℝ) at hx; linarith only [hx,Nat.cast_nonneg rich.card (α:=ℝ)])
+    (mul_nonneg hc.le hxp.le) (by change c*x≤(rich.card:ℝ) at hx; linarith only [hx,Nat.cast_nonneg rich.card (α:=ℝ)])
   have he : c*x*H/(8*x)=c/8*H := by field_simp [hxp.ne']
   rw [he] at hh
   change c*x≤4*(windows.card:ℝ)*H at hh
   linarith only [hh,mul_nonneg (Nat.cast_nonneg windows.card (α:=ℝ)) (Nat.cast_nonneg H)]
+
+-- The centered dyadic interval leaves room for both summands at every target.
+private theorem balanced_overlap {X H n : ℕ} (hH : H≤X/4) (hn : n∈Icc X (X+H)) :
+    let d := 3*X/4
+    X/4-2 ≤ (((Ioc (d/2) d).filter (fun p => p≤n ∧ n-p∈Ioc (d/2) d)).card) := by
+  intro d
+  obtain ⟨hl,hu⟩ := mem_Icc.mp hn
+  let I := Icc (max (d/2+1) (n-d)) (min d (n-(d/2+1)))
+  have hs : I ⊆ (Ioc (d/2) d).filter (fun p => p≤n ∧ n-p∈Ioc (d/2) d) := by
+    intro p hp
+    obtain ⟨hlo,hup⟩ := mem_Icc.mp hp
+    rw [max_le_iff] at hlo; rw [le_min_iff] at hup
+    apply mem_filter.mpr
+    exact ⟨mem_Ioc.mpr ⟨by omega,hup.1⟩,by dsimp only [d] at *; omega,mem_Ioc.mpr ⟨by dsimp only [d] at *; omega,by omega⟩⟩
+  apply le_trans _ (card_le_card hs)
+  dsimp only [I,d]
+  rw [Nat.card_Icc]
+  omega
+
+private def dyadicClasses (J d : ℕ) : Finset (ZMod J) := by
+  classical exact (roughChenPrimes d).image (fun p : ℕ => (p:ZMod J))
+
+private noncomputable def dyadicCycle (J d : ℕ) (k : ZMod J) : ℂ :=
+  if k∈dyadicClasses J d then 1 else 0
+
+private theorem dyadicClasses_spec {J d : ℕ} [NeZero J] (hd : d<J) (k : ZMod J) :
+    k∈dyadicClasses J d ↔ k.val∈roughChenPrimes d := by
+  constructor
+  · rintro hk
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp hk
+    have h := (mem_Ioc.mp (mem_roughChenPrimes.mp hp).1).2.trans_lt hd
+    rwa [ZMod.val_natCast_of_lt h]
+  · intro h
+    exact mem_image.mpr ⟨k.val,h,ZMod.natCast_zmod_val k⟩
+
+private theorem dyadicClasses_card {J d : ℕ} [NeZero J] (hd : d<J) :
+    (dyadicClasses J d).card = (roughChenPrimes d).card := by
+  apply Finset.card_image_iff.mpr
+  intro a ha b hb he
+  have h₁ := (mem_Ioc.mp (mem_roughChenPrimes.mp ha).1).2.trans_lt hd
+  have h₂ := (mem_Ioc.mp (mem_roughChenPrimes.mp hb).1).2.trans_lt hd
+  simpa only [ZMod.val_natCast_of_lt h₁,ZMod.val_natCast_of_lt h₂] using congrArg ZMod.val he
+
+private theorem dyadicCycle_exact {J d n : ℕ} [NeZero J] (hd : 2*d<J) (hn : n<J) :
+    targetConvolution (dyadicCycle J d) (dyadicCycle J d) (n:ZMod J) =
+      ((dyadicChenPairs d n).card:ℂ) := by
+  classical
+  let C := dyadicClasses J d
+  let Q := (univ : Finset (ZMod J)).filter (fun k => k∈C ∧ (n:ZMod J)-k∈C)
+  have hcard : Q.card=(dyadicChenPairs d n).card := by
+    apply Finset.card_nbij' (fun k : ZMod J => (k.val,((n:ZMod J)-k).val)) (fun t : ℕ×ℕ => (t.1:ZMod J))
+    · intro k hk
+      obtain ⟨ha,hb⟩ := (mem_filter.mp hk).2
+      have hap := (dyadicClasses_spec (by omega : d<J) k).mp ha
+      have hbp := (dyadicClasses_spec (by omega : d<J) _).mp hb
+      have h₁ := (mem_Ioc.mp (mem_roughChenPrimes.mp hap).1).2
+      have h₂ := (mem_Ioc.mp (mem_roughChenPrimes.mp hbp).1).2
+      have he : ((k.val+((n:ZMod J)-k).val:ℕ):ZMod J)=(n:ZMod J) := by
+        push_cast; simp
+      exact mem_filter.mpr ⟨mem_product.mpr ⟨hap,hbp⟩,by
+        simpa only [ZMod.val_natCast_of_lt (by omega : k.val+((n:ZMod J)-k).val<J),ZMod.val_natCast_of_lt hn] using congrArg ZMod.val he⟩
+    · rintro ⟨a,b⟩ hab
+      obtain ⟨ht,he⟩ := mem_filter.mp hab
+      obtain ⟨ha,hb⟩ := mem_product.mp ht
+      change a+b=n at he
+      have hh : (n:ZMod J)-(a:ZMod J)=(b:ZMod J) := by rw [←he,Nat.cast_add]; abel
+      exact mem_filter.mpr ⟨mem_univ _,mem_image.mpr ⟨a,ha,rfl⟩,hh ▸ mem_image.mpr ⟨b,hb,rfl⟩⟩
+    · intro k _
+      exact ZMod.natCast_zmod_val k
+    · rintro ⟨a,b⟩ hab
+      obtain ⟨ht,he⟩ := mem_filter.mp hab
+      obtain ⟨ha,hb⟩ := mem_product.mp ht
+      have h₁ := (mem_Ioc.mp (mem_roughChenPrimes.mp ha).1).2
+      have h₂ := (mem_Ioc.mp (mem_roughChenPrimes.mp hb).1).2
+      change a+b=n at he
+      have hh : (n:ZMod J)-(a:ZMod J)=(b:ZMod J) := by rw [←he,Nat.cast_add]; abel
+      exact Prod.ext (ZMod.val_natCast_of_lt (by omega)) (by dsimp; rw [hh,ZMod.val_natCast_of_lt (by omega)])
+  have hsum : targetConvolution (dyadicCycle J d) (dyadicCycle J d) (n:ZMod J) = (Q.card:ℂ) := by
+    change (∑ k : ZMod J,(if k∈C then (1:ℂ) else 0)*(if (n:ZMod J)-k∈C then 1 else 0))=_
+    rw [←Finset.sum_boole]
+    apply sum_congr rfl
+    intro k _
+    split_ifs <;> simp_all
+  rw [hsum,hcard]
+
+private theorem dyadic_rational_mass {J d : ℕ} [NeZero J] (hd : d<J) (a : ZMod 6) :
+    residueMass (fun k : ZMod J => if k∈dyadicClasses J d then 1 else 0) a =
+      if a=5 then ((roughChenPrimes d).card:ℝ) else 0 := by
+  classical
+  let C := dyadicClasses J d
+  have hmod {k : ZMod J} (hk : k∈C) : (k.val:ZMod 6)=5 := by
+    apply ZMod.val_injective 6
+    rw [ZMod.val_natCast]
+    exact (mem_roughChenPrimes.mp ((dyadicClasses_spec hd k).mp hk)).2.1
+  let f (k : ZMod J) : ℝ := if k∈C then 1 else 0
+  have hpt (k : ZMod J) :
+      (if (k.val:ZMod 6)=a then f k else (0:ℝ)) = if a=5 then f k else 0 := by
+    by_cases hk : k∈C
+    · rw [hmod hk]
+      by_cases ha : a=5
+      · subst a; rfl
+      · simp only [ha,Ne.symm ha,↓reduceIte]
+    · simp [f,hk]
+  change (∑ k : ZMod J, if (k.val:ZMod 6)=a then f k else 0)=_
+  simp_rw [hpt]
+  by_cases h : a=5
+  · simp only [h,↓reduceIte,f,Finset.sum_boole,filter_mem_eq_inter,univ_inter,C,dyadicClasses_card hd]
+  · simp [h]
+
+private theorem dyadic_sixth_exact {J d n : ℕ} [NeZero J] (h6 : 6∣J) (hd : d<J)
+    (hn : Nat.mod n 6=4) :
+    let f := dyadicCycle J d
+    let keep := univ.image (fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J))
+    freqPart keep (targetConvolution f f) (n:ZMod J) = 6*((roughChenPrimes d).card:ℂ)^2/(J:ℂ) := by
+  classical
+  intro f keep
+  let g (k : ZMod J) : ℝ := if k∈dyadicClasses J d then 1 else 0
+  let B (a : ZMod 6) : ℂ := (residueMass g a:ℂ)
+  have hf : (fun k => (g k:ℂ))=f := by
+    funext k; dsimp only [g,f,dyadicCycle]; split <;> norm_num
+  have hB (a : ZMod 6) : B a=if a=5 then ((roughChenPrimes d).card:ℂ) else 0 := by
+    dsimp only [B,g]; rw [dyadic_rational_mass hd]; split <;> norm_num
+  have hF (b : ZMod 6) : ZMod.dft f ((J/6*b.val:ℕ):ZMod J)=ZMod.dft B b := by
+    rw [←hf]; exact rational_frequency h6 g b
+  have hinv := congrFun (ZMod.dft.symm_apply_apply (targetConvolution B B)) (n:ZMod 6)
+  rw [ZMod.invDFT_apply] at hinv
+  simp only [smul_eq_mul,target_dft,←sq] at hinv
+  have hn' : (n:ZMod 6)=4 := by apply ZMod.val_injective 6; rw [ZMod.val_natCast]; exact hn
+  have hc : targetConvolution B B (n:ZMod 6)=((roughChenPrimes d).card:ℂ)^2 := by
+    rw [hn',targetConvolution]
+    rw [Finset.sum_eq_single (5:ZMod 6)]
+    · rw [show (4:ZMod 6)-5=5 by decide,hB]
+      simp [sq]
+    · intro b _ hb
+      simp only [hB b,hb,↓reduceIte,zero_mul]
+    · simp
+  rw [sixthProjection h6 f n]
+  simp_rw [hF]
+  rw [←hc,←hinv]
+  push_cast
+  ring
+
+-- At this scale the six rational modes have exactly the same value for every
+-- permitted target, and their mass comes from summands in a centered interval.
+private theorem centered_main_floor : ∃ c : ℝ, 0<c ∧ ∀ᶠ X : ℕ in Filter.atTop,
+    ∀ H : ℕ, H≤X/4 →
+      let d := 3*X/4
+      let J := 96*(X+H+1)
+      let M := 6*((roughChenPrimes d).card:ℝ)^2/(J:ℝ)
+      c*X ≤ M*(Real.log (X:ℝ))^4 := by
+  obtain ⟨a,ha,hcnt⟩ := chen_forward_dyadic_count
+  obtain ⟨T,hT⟩ := Filter.eventually_atTop.mp hcnt
+  refine ⟨a^2/128,by positivity,?_⟩
+  filter_upwards [Filter.eventually_ge_atTop (2*T+8)] with X hx
+  intro H hH d J M
+  have hd : T≤d := by dsimp only [d]; omega
+  have hcnt := hT d hd
+  have hd2 : 2≤d := by dsimp only [d]; omega
+  have hdx : d≤X := by dsimp only [d]; omega
+  have hxd : (X:ℝ)≤2*d := by exact_mod_cast (show X≤2*d by dsimp only [d]; omega)
+  have hJp : (0:ℝ)<J := by exact_mod_cast (show 0<J by dsimp only [J]; omega)
+  have hJ : (J:ℝ)≤192*X := by exact_mod_cast (show J≤192*X by dsimp only [J]; omega)
+  let P : ℝ := (roughChenPrimes d).card
+  have hdxr : (d:ℝ)≤(X:ℝ) := by exact_mod_cast hdx
+  have hL := pow_le_pow_left₀ (Real.log_natCast_nonneg d)
+    (Real.log_le_log (by exact_mod_cast (show 0<d by omega)) hdxr) 2
+  have hP : a/2*X ≤ P*(Real.log (X:ℝ))^2 := calc
+    _ ≤ a*d := by linarith only [mul_le_mul_of_nonneg_left hxd ha.le]
+    _ ≤ _ := hcnt.trans (mul_le_mul_of_nonneg_left hL (Nat.cast_nonneg _))
+  have hsq := pow_le_pow_left₀ (by positivity) hP 2
+  change a^2/128*X ≤ (6*P^2/J)*(Real.log (X:ℝ))^4
+  conv_rhs => rw [div_mul_eq_mul_div]
+  rw [le_div_iff₀ hJp]
+  have hu := mul_le_mul_of_nonneg_left hJ (show 0≤a^2/128*(X:ℝ) by positivity)
+  linarith only [hu,hsq]
+
+private theorem centered_pair_energy : ∃ C : ℝ, 0<C ∧ ∀ᶠ X : ℕ in Filter.atTop,
+    ∀ H : ℕ, X≤H^2 → H≤X/4 →
+      let d := 3*X/4
+      (∑ n ∈ Icc X (X+H), (((dyadicChenPairs d n).card:ℝ)*(Real.log (X:ℝ))^4)^2) ≤ C*H*(X:ℝ)^2 := by
+  obtain ⟨K,hK,hwin⟩ := chen_pair_short_second_moment
+  obtain ⟨T,hT⟩ := Filter.eventually_atTop.mp hwin
+  refine ⟨256*K,by positivity,?_⟩
+  filter_upwards [Filter.eventually_ge_atTop (2*T+8)] with X hx
+  intro H hH hHx d
+  have htd : T≤d := by dsimp only [d]; omega
+  have hd : 2≤d := by dsimp only [d]; omega
+  have hdx : d≤X := by dsimp only [d]; omega
+  have hxd : X≤2*d := by dsimp only [d]; omega
+  have hmass := hT d htd X H hdx hxd (hdx.trans hH) (by dsimp only [d]; omega)
+  have hsq : (X:ℝ)≤(d:ℝ)^2 := by exact_mod_cast (show X≤d^2 by nlinarith only [hxd,Nat.mul_le_mul_right d hd])
+  have hlog := Real.log_le_log (by exact_mod_cast (show 0<X by omega)) hsq
+  rw [Real.log_pow] at hlog
+  change Real.log (X:ℝ)≤2*Real.log (d:ℝ) at hlog
+  have h8 := pow_le_pow_left₀ (Real.log_natCast_nonneg X) hlog 8
+  rw [mul_pow] at h8
+  have hp (n : ℕ) : (((dyadicChenPairs d n).card:ℝ)*(Real.log (X:ℝ))^4)^2 ≤
+      256*(((dyadicChenPairs d n).card:ℝ)*(Real.log (d:ℝ))^4)^2 := by
+    linarith only [mul_le_mul_of_nonneg_left h8 (sq_nonneg ((dyadicChenPairs d n).card:ℝ))]
+  have hh := Finset.sum_le_sum (s:=Icc X (X+H)) (fun n _ => hp n)
+  rw [←Finset.mul_sum] at hh
+  have hr := pow_le_pow_left₀ (Nat.cast_nonneg d (α:=ℝ)) (show (d:ℝ)≤X by exact_mod_cast hdx) 2
+  exact hh.trans (by linarith only [hmass,mul_le_mul_of_nonneg_left hr (mul_nonneg hK.le (Nat.cast_nonneg H))])
+
+theorem chen_centered_window_spectrum : ∃ a C : ℝ, 0<a ∧ 0<C ∧ ∀ᶠ X : ℕ in Filter.atTop,
+    ∀ H : ℕ, X≤H^2 → H≤X/4 →
+      let U := X+H
+      let d := 3*X/4
+      let J := 96*(U+1)
+      let K := U/H+1
+      letI : NeZero J := ⟨by dsimp only [J]; omega⟩
+      let f := dyadicCycle J d
+      let M := 6*((roughChenPrimes d).card:ℝ)^2/(J:ℝ)
+      let keep := univ.image (fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J))
+      a*X ≤ M*(Real.log (X:ℝ))^4 ∧
+      (∑ n ∈ Icc X U, (((dyadicChenPairs d n).card:ℝ)*(Real.log (X:ℝ))^4)^2) ≤ C*H*(X:ℝ)^2 ∧
+      (∀ n ∈ Icc X U, X/4-2 ≤ (((Ioc (d/2) d).filter (fun p => p≤n ∧ n-p∈Ioc (d/2) d)).card)) ∧
+      ∃ S : Finset (ZMod J), (S.card:ℝ) ≤ (U:ℝ)^(1/4:ℝ) ∧
+        let off := freqPart (S.biUnion (frequencyBand K) \ keep) (targetConvolution f f)
+        let bad := (Icc X U).filter (fun n : ℕ => Nat.mod n 6=4 ∧ (J:ℝ) <
+          ‖((dyadicChenPairs d n).card:ℂ)-((M:ℂ)+off (n:ZMod J))‖*(U:ℝ)^(1/16:ℝ))
+        (bad.card:ℝ)*(U:ℝ)^(1/8:ℝ) ≤ 384*H := by
+  classical
+  obtain ⟨a,ha,hmain⟩ := centered_main_floor
+  obtain ⟨C,hC,henergy⟩ := centered_pair_energy
+  refine ⟨a,C,ha,hC,?_⟩
+  filter_upwards [hmain,henergy,Filter.eventually_ge_atTop (8:ℕ)] with X hmain henergy hx
+  intro H hsq hHx U d J K f M keep
+  let inst : NeZero J := ⟨by dsimp only [J]; omega⟩
+  have hH : 0<H := by
+    by_contra! hh
+    have he : H=0 := by omega
+    have hz : X≤0 := by simpa only [he,zero_pow (by decide : (2:ℕ)≠0)] using hsq
+    omega
+  have hd : d≤X := by dsimp only [d]; omega
+  have hU : U<J := by dsimp only [J]; omega
+  have hJd : 2*d<J := by dsimp only [J,U]; omega
+  have h6 : 6∣J := ⟨16*(U+1),by dsimp only [J]; ring⟩
+  have hu : 0<(U:ℝ) := by exact_mod_cast (show 0<U by dsimp only [U]; omega)
+  let s := (U:ℝ)^(1/16:ℝ)
+  have hs : 0<s := Real.rpow_pos_of_pos hu _
+  have hK : 0<K := Nat.succ_pos _
+  have hKH : K*H≤2*U := by
+    have h := Nat.div_mul_le_self U H
+    have hle : H≤U := by dsimp only [U]; omega
+    dsimp only [K]; rw [Nat.add_mul,Nat.one_mul]; omega
+  have htop : U+1≤K*H := by
+    have h := Nat.mod_add_div U H
+    rw [Nat.mul_comm H (U/H)] at h
+    have hr := Nat.mod_lt U hH
+    dsimp only [K]; rw [Nat.add_mul,Nat.one_mul]; omega
+  have hKJ : K≤J := (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left K hH : K≤K*H).trans (by dsimp only [J]; omega)
+  have hw : 16*H*K≤J := by rw [show 16*H*K=16*(K*H) by ring]; dsimp only [J]; omega
+  have hf (k : ZMod J) : ‖f k‖≤1 := by dsimp only [f,dyadicCycle]; split <;> simp
+  obtain ⟨S,hS,h⟩ := square_spectral_bands K hK hKJ keep f hf s hs
+  have h4 : s^4=(U:ℝ)^(1/4:ℝ) := by dsimp only [s]; rw [←Real.rpow_natCast,←Real.rpow_mul hu.le]; norm_num
+  have h2 : s^2=(U:ℝ)^(1/8:ℝ) := by dsimp only [s]; rw [←Real.rpow_natCast,←Real.rpow_mul hu.le]; norm_num
+  refine ⟨hmain H hHx,henergy H hsq hHx,fun n hn => balanced_overlap hHx hn,S,hS.trans_eq h4,?_⟩
+  intro off bad
+  let F := targetConvolution f f
+  let P := freqPart (S.biUnion (frequencyBand K) ∪ keep) F
+  let B := (Icc X U).filter (fun n : ℕ => (J:ℝ)<‖F (n:ZMod J)-P (n:ZMod J)‖*s)
+  have hb : (B.card:ℝ)*K*s^2 ≤ 4*J := h X H hw hU
+  have hsub : bad ⊆ B := by
+    intro n hn
+    obtain ⟨hi,hm,hbound⟩ := mem_filter.mp hn
+    have hnJ := (mem_Icc.mp hi).2.trans_lt hU
+    have hex : F (n:ZMod J)=((dyadicChenPairs d n).card:ℂ) := dyadicCycle_exact hJd hnJ
+    have hbase : freqPart keep F (n:ZMod J)=(M:ℂ) := by
+      rw [dyadic_sixth_exact h6 (by omega : d<J) hm]
+      dsimp only [M]; push_cast; rfl
+    have hoff : P (n:ZMod J)-freqPart keep F (n:ZMod J)=off (n:ZMod J) :=
+      congrFun (freqPart_union_sub (S.biUnion (frequencyBand K)) keep F) (n:ZMod J)
+    have hval : P (n:ZMod J)=(M:ℂ)+off (n:ZMod J) := by rw [hbase] at hoff; linear_combination hoff
+    exact mem_filter.mpr ⟨hi,by rw [hex,hval]; exact hbound⟩
+  have hcnt : (bad.card:ℝ) ≤ B.card := by exact_mod_cast card_le_card hsub
+  have hscale : (U:ℝ)+1≤K*(H:ℝ) := by exact_mod_cast htop
+  have hj : (J:ℝ)=96*((U:ℝ)+1) := by dsimp only [J]; push_cast; rfl
+  rw [←h2]
+  apply le_of_mul_le_mul_right (a:=(K:ℝ)) _ (by exact_mod_cast hK)
+  linarith only [hb,mul_le_mul_of_nonneg_right hcnt (show 0≤(K:ℝ)*s^2 by positivity),hscale,hj]
 
 end
 
