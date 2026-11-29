@@ -1,4 +1,5 @@
 import Mathlib
+import Conjectures.Goldbach.FareyCubeSqrtDensityRatio
 import Conjectures.QuadraticPrimes.LeventFiniteDftParseval
 import Conjectures.Goldbach.FareyInitialSieveLower
 import Conjectures.Goldbach.BeaumontScaledDeletionSurvival
@@ -3286,6 +3287,129 @@ theorem chen_negative_sifted_pair (n N z y w K : ℕ) (hn : Nat.mod n 6=4) (hw :
   have hm := mul_le_mul_of_nonneg_left hs (show 0≤((n+2:ℕ):ℝ)*V by positivity)
   change 12*(∑ a ∈ I, negativeChen N z y a) ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3+6*T.card*_
   linarith only [hc,hu,hm]
+
+-- Mertens' estimate on the actual range z < p < z squared.
+private theorem square_band_small : ∃ Z : ℕ, ∀ z ≥ Z,
+    (∑ p ∈ (Nat.primesLE (z^2)).filter (fun p => z<p ∧ p<z^2), (p:ℝ)⁻¹) ≤ 1 := by
+  classical
+  obtain ⟨C,hC,hM⟩ := ErdosStraus.PrimeEstimates.Mertens.mertensSecond
+  refine ⟨max 2 ⌈Real.exp (8*C)⌉₊,?_⟩
+  intro z hz
+  have hz2 : 2≤z := (le_max_left ..).trans hz
+  have he : Real.exp (8*C) ≤ (z:ℝ) := (Nat.le_ceil _).trans (by exact_mod_cast (le_max_right ..).trans hz)
+  have hlog : 8*C ≤ Real.log (z:ℝ) := (Real.le_log_iff_exp_le (by positivity)).mpr he
+  have hpos : 0<Real.log (z:ℝ) := by linarith
+  have hlog2 : 0 < Real.log ((z^2:ℕ):ℝ) := Real.log_pos (by exact_mod_cast (show 1<z^2 by nlinarith))
+  have hl : C/Real.log z ≤ (1/8:ℝ) := (div_le_iff₀ hpos).mpr (by linarith)
+  have hh : C/Real.log ((z^2:ℕ):ℝ) ≤ (1/8:ℝ) := by
+    apply (div_le_iff₀ hlog2).mpr
+    rw [Nat.cast_pow,Real.log_pow]; norm_num; linarith
+  have hlow := (abs_le.mp (hM z (by exact_mod_cast hz2))).1
+  have hhigh := (abs_le.mp (hM ((z^2:ℕ):ℝ) (by exact_mod_cast (show 2 ≤ z^2 by nlinarith)))).2
+  rw [Nat.floor_natCast] at hlow hhigh
+  have hrec :
+      (∑ p ∈ (Nat.primesLE (z^2)).filter (fun p => z<p ∧ p<z^2), (p:ℝ)⁻¹) ≤
+        ErdosStraus.PrimeEstimates.Mertens.primeReciprocalSum (z^2) -
+        ErdosStraus.PrimeEstimates.Mertens.primeReciprocalSum z := by
+    let U := ErdosStraus.PrimeEstimates.Mertens.primesUpTo (z^2)
+    let L := ErdosStraus.PrimeEstimates.Mertens.primesUpTo z
+    have sub : L ⊆ U := by
+      intro p hp
+      obtain ⟨hpr,hp'⟩ := ErdosStraus.PrimeEstimates.Mertens.mem_primesUpTo.mp hp
+      exact ErdosStraus.PrimeEstimates.Mertens.mem_primesUpTo.mpr ⟨hpr,hp'.trans (by nlinarith)⟩
+    have hin : (Nat.primesLE (z^2)).filter (fun p => z<p ∧ p<z^2) ⊆ U \ L := by
+      intro p hp
+      obtain ⟨hpz,hgt,_⟩ := Finset.mem_filter.mp hp
+      obtain ⟨hle,hpr⟩ := Nat.mem_primesLE.mp hpz
+      exact Finset.mem_sdiff.mpr ⟨ErdosStraus.PrimeEstimates.Mertens.mem_primesUpTo.mpr ⟨hpr,hle⟩,
+        fun h => (Nat.not_le_of_gt hgt) (ErdosStraus.PrimeEstimates.Mertens.mem_primesUpTo.mp h).2⟩
+    have h := Finset.sum_le_sum_of_subset_of_nonneg (f := fun p : ℕ => (p:ℝ)⁻¹) hin (fun _ _ _ => by positivity)
+    have heq := Finset.sum_sdiff (f := fun p : ℕ => (p:ℝ)⁻¹) sub
+    unfold ErdosStraus.PrimeEstimates.Mertens.primeReciprocalSum
+    simp only [one_div]
+    change _ ≤ (∑ p ∈ U, (p:ℝ)⁻¹) - ∑ p ∈ L, (p:ℝ)⁻¹
+    linarith only [h,heq]
+  have hloglog : Real.log (Real.log ((z^2:ℕ):ℝ)) = Real.log 2 + Real.log (Real.log z) := by
+    rw [Nat.cast_pow,Real.log_pow]; norm_num; exact Real.log_mul (by norm_num) hpos.ne'
+  rw [hloglog] at hhigh
+  linarith only [hrec,hlow,hhigh,hl,hh,Real.log_two_lt_d9]
+
+private theorem exp_le_two_of_half {v : ℝ} (h₀ : 0≤v) (h : v≤1/2) : Real.exp v ≤ 2 := by
+  have h₁ : v < 1 := by linarith
+  have h₂ : 0 < 1-v := sub_pos.mpr h₁
+  exact (Real.exp_bound_div_one_sub_of_interval h₀ h₁).trans ((div_le_iff₀ h₂).mpr (by linarith))
+
+-- With polynomial cutoffs the signed losses on the four-class candidates fit
+-- a fixed fraction of the actual fixed-target sieve density, uniformly in n.
+theorem chen_negative_pair_budget : ∃ Z : ℕ, ∀ z ≥ Z, ∀ w n N : ℕ, 4 ≤ w → w ≤ z →
+    Nat.mod n 6=4 → z^6*w^3260 ≤ n →
+    4*(∑ a ∈ siftedResidues n w, negativeChen N z (z^2) a) ≤ ((n+2:ℕ):ℝ)*pairSieveDensity n w := by
+  obtain ⟨Z,hZ⟩ := square_band_small
+  refine ⟨Z,?_⟩
+  intro z hz w n N hw hwz hn hscale
+  let P := (Nat.primesLE (z^2)).filter (fun p => z<p ∧ p<z^2)
+  let E := pairSieveDensity n w
+  let W := w^(8*(200+2))
+  let V := E*Real.exp (brunLoss 200)
+  have hE : 0 ≤ E := pairSieveDensity_nonneg n w
+  have hEU : E ≤ 1 := by
+    dsimp only [E,pairSieveDensity]
+    apply Finset.prod_le_one₀
+    · intro r hr
+      have hh := Finset.card_le_card (Finset.sdiff_subset : forbidden n r ⊆ Finset.range r)
+      rw [Finset.card_range] at hh
+      exact sub_nonneg.mpr ((div_le_one (by exact_mod_cast (Nat.mem_primesLE.mp hr).2.pos : (0:ℝ)<r)).mpr (by exact_mod_cast hh))
+    · intro r _; exact sub_le_self _ (by positivity)
+  have hu := brun_constant
+  have hpos : 0≤brunLoss 200 := by unfold brunLoss; positivity
+  have hoe := Real.add_one_le_exp (brunLoss 200)
+  have h₁ := mul_le_mul_of_nonneg_left (show 1≤Real.exp (brunLoss 200) by linarith only [hoe,hpos]) hpos
+  have hL : brunLoss 200 ≤ 1/2 := by linarith only [hu,h₁]
+  have hExp := exp_le_two_of_half hpos hL
+  have hV : V ≤ 2*E := by dsimp [V]; rw [mul_comm]; exact mul_le_mul_of_nonneg_right hExp hE
+  have hw' : (4:ℝ) ≤ w := by exact_mod_cast hw
+  have hlog : 0≤Real.log (w:ℝ) := Real.log_nonneg (by linarith only [hw'])
+  have hlogU : Real.log (w:ℝ) ≤ w := by linarith only [Real.log_le_sub_one_of_pos (by linarith only [hw'] : (0:ℝ)<w)]
+  have hmod := four_prime_euler_floor n w hn hw
+  change (1/100000:ℝ)/(1+4*Real.log w)^4 ≤ E at hmod
+  have hden : (0:ℝ)<(1+4*Real.log w)^4 := by positivity
+  have hlow := (div_le_iff₀ hden).mp hmod
+  have hu' := pow_le_pow_left₀ (by positivity : (0:ℝ) ≤ 1+4*Real.log w) (by linarith only [hlogU,hw'] : 1+4*Real.log w ≤ 5*w) 4
+  have heconst : 1 ≤ 62500000*(w:ℝ)^4*E := by
+    change 0≤E at hE
+    linarith only [hlow,mul_le_mul_of_nonneg_left hu' hE]
+  have hcardP : P.card ≤ z^2 := by
+    have hs : P ⊆ Finset.Icc 1 (z^2) := by
+      intro p hp
+      obtain ⟨le,pr⟩ := Nat.mem_primesLE.mp (Finset.mem_filter.mp hp).1
+      exact Finset.mem_Icc.mpr ⟨pr.pos,le⟩
+    exact (Finset.card_le_card hs).trans (by simp [Nat.card_Icc])
+  have hcardT : (P.powersetCard 3).card ≤ z^6 := by
+    rw [Finset.card_powersetCard]
+    exact (Nat.choose_le_pow ..).trans ((Nat.pow_le_pow_left hcardP 3).trans_eq (by ring))
+  have hwbig : (1125000000:ℝ) ≤ (w:ℝ)^24 := by
+    exact (show (1125000000:ℝ) ≤ 4^24 by norm_num).trans (pow_le_pow_left₀ (by norm_num) hw' 24)
+  have herr : 18*(z:ℝ)^6*(w:ℝ)^3232 ≤ ((n+2:ℕ):ℝ)*E := by
+    have hl := mul_le_mul_of_nonneg_left heconst (show 0≤18*(z:ℝ)^6*(w:ℝ)^3232 by positivity)
+    have hg := mul_le_mul_of_nonneg_right hwbig (show 0≤(z:ℝ)^6*(w:ℝ)^3236*E by positivity)
+    have hn' : (z:ℝ)^6*(w:ℝ)^3260 ≤ ((n+2:ℕ):ℝ) := by exact_mod_cast hscale.trans (Nat.le_add_right n 2)
+    have hm := mul_le_mul_of_nonneg_right hn' hE
+    linarith only [hl,hg,hm]
+  have hh := chen_negative_sifted_pair n N z (z^2) w 200 hn (by omega) hwz
+  let S := ∑ a ∈ siftedResidues n w, negativeChen N z (z^2) a
+  change 12*S ≤ ((n+2:ℕ):ℝ)*V*(∑ p ∈ P, (p:ℝ)⁻¹)^3 + 6*(P.powersetCard 3).card*(V+(W:ℝ)^2) at hh
+  have hR : (∑ p ∈ P, (p:ℝ)⁻¹)^3 ≤ 1 := by
+    simpa using pow_le_pow_left₀ (Finset.sum_nonneg (fun _ _ => inv_nonneg.mpr (Nat.cast_nonneg _))) (hZ z hz) 3
+  have hvnn : 0≤V := mul_nonneg hE (Real.exp_pos _).le
+  have hmain := mul_le_of_le_one_right (mul_nonneg (Nat.cast_nonneg (n+2)) hvnn) hR
+  have hV2 := mul_le_mul_of_nonneg_left hV (Nat.cast_nonneg (n+2))
+  have hW : (W:ℝ)^2=(w:ℝ)^3232 := by dsimp [W]; push_cast; rw [←pow_mul]
+  have hwp : (1:ℝ) ≤ (w:ℝ)^3232 := one_le_pow₀ (by linarith only [hw'])
+  have hvw : V+(W:ℝ)^2 ≤ 3*(w:ℝ)^3232 := by rw [hW]; linarith only [hV,hEU,hwp]
+  have hTC : ((P.powersetCard 3).card:ℝ) ≤ (z:ℝ)^6 := by exact_mod_cast hcardT
+  have hprod := mul_le_mul hTC hvw (by positivity : (0:ℝ)≤ V+(W:ℝ)^2) (by positivity : (0:ℝ)≤(z:ℝ)^6)
+  change 4*S ≤ ((n+2:ℕ):ℝ)*E
+  linarith only [hh,hmain,hV2,hprod,herr]
 
 -- The coefficients may include the signed shifted sieve or a second summand.
 theorem mangoldt_replacement_in_box (A B N t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B)
