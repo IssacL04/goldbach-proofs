@@ -6578,6 +6578,442 @@ theorem chen_selberg_full {X H n : ℕ} (hn : n∈exceptions X H) (N : ℕ) :
   push_cast
   linarith only [h,hc]
 
+-- Modulating by a short sum of characters localizes Parseval to the target window.
+private noncomputable def windowMask {J : ℕ} [NeZero J] (K X : ℕ) (n : ZMod J) : ℂ :=
+  ∑ r ∈ Finset.range K, ZMod.stdAddChar ((n-(X:ZMod J))*(r:ZMod J))
+
+private theorem windowMask_lower {J K X H n : ℕ} [NeZero J] (hw : 16*H*K ≤ J)
+    (hn : n ∈ Finset.Icc X (X+H)) : (K:ℝ) ≤ 2*‖windowMask K X (n:ZMod J)‖ := by
+  obtain ⟨hl,hu⟩ := Finset.mem_Icc.mp hn
+  have hJ : 0 < (J:ℝ) := by exact_mod_cast NeZero.pos J
+  have hpoint (r : ℕ) (hr : r∈Finset.range K) :
+      ‖ZMod.stdAddChar (((n:ZMod J)-(X:ZMod J))*(r:ZMod J))-1‖ ≤ (1/2:ℝ) := by
+    let a := (n-X)*r
+    have ha : 16*a ≤ J := by
+      exact (Nat.mul_le_mul_left 16 (Nat.mul_le_mul (by omega : n-X ≤ H)
+        (Nat.le_of_lt (Finset.mem_range.mp hr)))).trans (by simpa [Nat.mul_assoc] using hw)
+    have hcast : ((n:ZMod J)-(X:ZMod J))*(r:ZMod J) = ((a:ℤ):ZMod J) := by simp [a,Nat.cast_sub hl]
+    rw [hcast,ZMod.stdAddChar_coe]
+    let θ : ℝ := 2*Real.pi*a/J
+    have he : 2*(Real.pi:ℂ)*Complex.I*((a:ℤ):ℂ)/J = Complex.I*(θ:ℂ) := by
+      dsimp [θ]; push_cast; ring
+    rw [he]
+    have hθ : 0 ≤ θ := by dsimp [θ]; positivity
+    refine (Real.norm_exp_I_mul_ofReal_sub_one_le (x:=θ)).trans ?_
+    rw [Real.norm_eq_abs,abs_of_nonneg hθ]
+    apply (div_le_iff₀ hJ).2
+    have ha' : 16*(a:ℝ) ≤ J := by exact_mod_cast ha
+    nlinarith only [ha',mul_le_mul_of_nonneg_right Real.pi_lt_four.le (Nat.cast_nonneg a)]
+  have hdiff : ‖windowMask K X (n:ZMod J)-(K:ℂ)‖ ≤ K*(1/2:ℝ) := by
+    calc
+      _ = ‖∑ r ∈ Finset.range K, (ZMod.stdAddChar (((n:ZMod J)-(X:ZMod J))*(r:ZMod J))-1)‖ := by
+        simp [windowMask, Finset.sum_sub_distrib]
+      _ ≤ _ := (norm_sum_le _ _).trans (Finset.sum_le_sum hpoint)
+      _ = _ := by simp
+  have h := norm_sub_norm_le (K:ℂ) (windowMask K X (n:ZMod J))
+  rw [norm_sub_rev,Complex.norm_natCast] at h
+  linarith
+
+private theorem windowMask_dft {J : ℕ} [NeZero J] (K X : ℕ) (f : ZMod J → ℂ) (k : ZMod J) :
+    ZMod.dft (fun n => windowMask K X n * f n) k =
+      ∑ r ∈ Finset.range K, ZMod.stdAddChar (-((X:ZMod J)*(r:ZMod J))) * ZMod.dft f (k-(r:ZMod J)) := by
+  classical
+  simp only [ZMod.dft_apply,smul_eq_mul,windowMask,Finset.sum_mul,Finset.mul_sum]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro r _
+  apply Finset.sum_congr rfl
+  intro n _
+  rw [←mul_assoc,←mul_assoc,←AddChar.map_add_eq_mul,←AddChar.map_add_eq_mul]
+  congr 2
+  ring
+
+private theorem local_spectral_energy {J K X H : ℕ} [NeZero J]
+    (hw : 16*H*K ≤ J) (hX : X+H < J) (f : ZMod J → ℂ) (L : ℝ)
+    (hloc : ∀ k : ZMod J, (∑ r ∈ Finset.range K, ‖ZMod.dft f (k-(r:ZMod J))‖) ≤ L) :
+    ((∑ n ∈ Finset.Icc X (X+H), ‖f (n:ZMod J)‖^2)*(K:ℝ)^2)*(J:ℝ) ≤
+      4*L*(K:ℝ)*∑ k, ‖ZMod.dft f k‖ := by
+  classical
+  let v (n : ZMod J) := windowMask K X n * f n
+  let B (k : ZMod J) := ∑ r ∈ Finset.range K, ‖ZMod.dft f (k-(r:ZMod J))‖
+  have hpt (k : ZMod J) : ‖ZMod.dft v k‖^2 ≤ L*B k := by
+    have hb : 0 ≤ B k := Finset.sum_nonneg fun _ _ => norm_nonneg _
+    have h : ‖ZMod.dft v k‖ ≤ B k := by
+      rw [show ZMod.dft v k = _ from windowMask_dft K X f k]
+      exact (norm_sum_le _ _).trans_eq (by simp [B,ZMod.stdAddChar_apply])
+    exact (pow_le_pow_left₀ (norm_nonneg _) h 2).trans
+      (by simpa only [sq] using mul_le_mul_of_nonneg_right (hloc k) hb)
+  have hsum : (∑ k, B k) = (K:ℝ)*∑ k, ‖ZMod.dft f k‖ := by
+    dsimp only [B]
+    rw [Finset.sum_comm]
+    have hs (r : ℕ) : (∑ k : ZMod J, ‖ZMod.dft f (k-(r:ZMod J))‖) = ∑ k, ‖ZMod.dft f k‖ :=
+      Equiv.sum_comp (Equiv.subRight (r:ZMod J)) (fun k => ‖ZMod.dft f k‖)
+    simp only [hs,Finset.sum_const,Finset.card_range,nsmul_eq_mul]
+  have he := Finset.sum_le_sum (s:=Finset.univ) (fun k _ => hpt k)
+  rw [cycle_parseval,←Finset.mul_sum,hsum] at he
+  have hpoint (n : ℕ) (hn : n∈Finset.Icc X (X+H)) :
+      ‖f (n:ZMod J)‖^2*(K:ℝ)^2 ≤ 4*‖v (n:ZMod J)‖^2 := by
+    have h := pow_le_pow_left₀ (Nat.cast_nonneg K) (windowMask_lower (J:=J) hw hn) 2
+    calc
+      _ ≤ ‖f (n:ZMod J)‖^2*(2*‖windowMask K X (n:ZMod J)‖)^2 := by gcongr
+      _ = _ := by simp only [v,norm_mul]; ring
+  have hinj : Set.InjOn (fun n : ℕ => (n:ZMod J)) (Finset.Icc X (X+H) : Finset ℕ) := by
+    intro a ha b hb heq
+    simpa only [ZMod.val_natCast_of_lt ((Finset.mem_Icc.mp ha).2.trans_lt hX),
+      ZMod.val_natCast_of_lt ((Finset.mem_Icc.mp hb).2.trans_lt hX)] using congrArg ZMod.val heq
+  have hsub : (∑ n ∈ Finset.Icc X (X+H), ‖v (n:ZMod J)‖^2) ≤ ∑ k, ‖v k‖^2 := by
+    rw [←Finset.sum_image (f:=fun k => ‖v k‖^2) hinj]
+    exact Finset.sum_le_univ_sum_of_nonneg fun k => sq_nonneg ‖v k‖
+  have hwin := Finset.sum_le_sum hpoint
+  rw [←Finset.sum_mul,←Finset.mul_sum] at hwin
+  have hfinal := mul_le_mul_of_nonneg_right (hwin.trans (mul_le_mul_of_nonneg_left hsub (by norm_num))) (Nat.cast_nonneg J)
+  linarith only [hfinal,he]
+
+-- Each added band removes more than L of the remaining spectral mass, even if
+-- it overlaps a previously chosen band.
+private theorem select_spectral_bands {α β : Type*} [DecidableEq α] [DecidableEq β]
+    (I : β → Finset α) (w : α → ℝ) (L : ℝ) (hL : 0 < L)
+    (R : Finset α) :
+    ∃ S : Finset β,
+      (S.card:ℝ)*L + ∑ a ∈ R \ S.biUnion I, w a ≤ ∑ a ∈ R, w a ∧
+      ∀ b, (∑ a ∈ (R \ S.biUnion I) ∩ I b, w a) ≤ L := by
+  classical
+  induction R using Finset.strongInductionOn with
+  | _ R ih =>
+    by_cases h : ∀ b, (∑ a ∈ R ∩ I b, w a) ≤ L
+    · exact ⟨∅,by simp,by simpa using h⟩
+    push Not at h
+    obtain ⟨b,hb⟩ := h
+    have hne : (R ∩ I b).Nonempty := by
+      by_contra! hnone
+      simp [hnone] at hb
+      linarith
+    have hss : R \ I b ⊂ R := by
+      refine Finset.ssubset_iff_subset_ne.mpr ⟨Finset.sdiff_subset,?_⟩
+      intro he
+      obtain ⟨a,ha⟩ := hne
+      have hm : a∈R \ I b := by rw [he]; exact (Finset.mem_inter.mp ha).1
+      exact (Finset.mem_sdiff.mp hm).2 (Finset.mem_inter.mp ha).2
+    obtain ⟨S,hS,hquiet⟩ := ih _ hss
+    have hrem : R \ (insert b S).biUnion I = (R \ I b) \ S.biUnion I := by
+      ext a
+      simp only [Finset.mem_sdiff,Finset.biUnion_insert,Finset.mem_union,not_or]
+      tauto
+    refine ⟨insert b S,?_,by simpa only [hrem] using hquiet⟩
+    rw [hrem]
+    have hcard : ((insert b S).card:ℝ) ≤ (S.card:ℝ)+1 := by exact_mod_cast Finset.card_insert_le b S
+    have hsplit : (∑ a ∈ R \ I b, w a) + ∑ a ∈ R ∩ I b, w a = ∑ a ∈ R, w a := by
+      rw [←Finset.sum_union]
+      · congr 1; ext a; simp
+      · exact Finset.disjoint_left.mpr fun a ha haz => (Finset.mem_sdiff.mp ha).2 (Finset.mem_inter.mp haz).2
+    linarith only [mul_le_mul_of_nonneg_right hcard hL.le,hS,hb,hsplit]
+
+private def frequencyBand {J : ℕ} (K : ℕ) (b : ZMod J) :=
+  (Finset.range K).image (fun r : ℕ => b-(r:ZMod J))
+
+private theorem square_spectral_bands {J : ℕ} [NeZero J] (K : ℕ) (hK : 0<K) (hKJ : K≤J) (keep : Finset (ZMod J))
+    (f : ZMod J → ℂ) (hf : ∀ k, ‖f k‖ ≤ 1) (s : ℝ) (hs : 0<s) :
+    ∃ S : Finset (ZMod J), (S.card:ℝ) ≤ s^4 ∧ ∀ X H : ℕ, 16*H*K ≤ J → X+H<J →
+    let F := targetConvolution f f
+    let P := freqPart (S.biUnion (frequencyBand K) ∪ keep) F
+    let bad := (Finset.Icc X (X+H)).filter (fun n : ℕ => (J:ℝ) < ‖F (n:ZMod J)-P (n:ZMod J)‖*s)
+    (bad.card:ℝ)*K*s^2 ≤ 4*J := by
+  classical
+  let w (k : ZMod J) := ‖ZMod.dft f k‖^2
+  let L := (J:ℝ)^2/s^4
+  have hJ : 0 < (J:ℝ) := by exact_mod_cast NeZero.pos J
+  have hKr : 0 < (K:ℝ) := by exact_mod_cast hK
+  have hL : 0<L := by dsimp [L]; positivity
+  have hmass : (∑ k, w k) ≤ (J:ℝ)^2 := by
+    dsimp only [w]
+    rw [cycle_parseval,sq]
+    apply mul_le_mul_of_nonneg_left _ hJ.le
+    simpa only [one_pow,Finset.sum_const,Finset.card_univ,ZMod.card,nsmul_eq_mul,mul_one] using
+      Finset.sum_le_sum (s:=Finset.univ) (fun k _ => pow_le_pow_left₀ (norm_nonneg _) (hf k) 2)
+  obtain ⟨S,hcard,hquiet⟩ := select_spectral_bands (frequencyBand (J:=J) K) w
+    L hL Finset.univ
+  have hc : (S.card:ℝ)*L ≤ (J:ℝ)^2 :=
+    (le_add_of_nonneg_right (Finset.sum_nonneg fun k _ => sq_nonneg _)).trans (hcard.trans hmass)
+  refine ⟨S,?_,?_⟩
+  · apply le_of_mul_le_mul_right (a:=L) _ hL
+    exact hc.trans_eq (by dsimp [L]; field_simp)
+  intro X H hw hX F P bad
+  let A := S.biUnion (frequencyBand K) ∪ keep
+  let g := freqPart Aᶜ F
+  have hg (k : ZMod J) : ‖ZMod.dft g k‖ = if k∈A then 0 else w k := by
+    change ‖ZMod.dft (ZMod.dft.symm _) k‖ = _
+    rw [LinearEquiv.apply_symm_apply]
+    by_cases hk : k ∈ A <;> simp [hk,F,w,target_dft,sq]
+  have hq (k : ZMod J) : (∑ r ∈ Finset.range K, ‖ZMod.dft g (k-(r:ZMod J))‖) ≤ L := by
+    have hinj : Set.InjOn (fun r : ℕ => k-(r:ZMod J)) (Finset.range K : Finset ℕ) := by
+      intro a ha b hb he
+      have e : (a:ZMod J) = (b:ZMod J) := sub_right_inj.mp he
+      simpa only [ZMod.val_natCast_of_lt ((Finset.mem_range.mp ha).trans_le hKJ),
+        ZMod.val_natCast_of_lt ((Finset.mem_range.mp hb).trans_le hKJ)] using congrArg ZMod.val e
+    rw [←Finset.sum_image (f:=fun b => ‖ZMod.dft g b‖) hinj]
+    change (∑ b ∈ frequencyBand K k, ‖ZMod.dft g b‖) ≤ L
+    simp_rw [hg]
+    have he : (Finset.univ \ A) ∩ frequencyBand K k = (frequencyBand K k).filter (fun b => b∉A) := by
+      ext b; simp [and_comm]
+    have hsub : (Finset.univ \ A) ∩ frequencyBand K k ⊆
+        (Finset.univ \ S.biUnion (frequencyBand K)) ∩ frequencyBand K k := by
+      intro a ha
+      obtain ⟨ho,hi⟩ := Finset.mem_inter.mp ha
+      exact Finset.mem_inter.mpr ⟨Finset.mem_sdiff.mpr ⟨Finset.mem_univ _,
+        fun hm => (Finset.mem_sdiff.mp ho).2 (Finset.mem_union_left _ hm)⟩,hi⟩
+    have hj := (Finset.sum_le_sum_of_subset_of_nonneg hsub
+      (f:=w) (fun a _ _ => sq_nonneg _)).trans (hquiet k)
+    rw [he,Finset.sum_filter] at hj
+    simpa only [ite_not] using hj
+  have htot : (∑ k, ‖ZMod.dft g k‖) ≤ (J:ℝ)^2 := by
+    apply le_trans (Finset.sum_le_sum (g:=w) (fun k _ => ?_)) hmass
+    rw [hg]; split <;> simp [w]
+  have hbound := local_spectral_energy hw hX g L hq
+  have hlarge (n : ℕ) (hn : n∈bad) : (J:ℝ)^2 ≤ ‖g (n:ZMod J)‖^2*s^2 := by
+    have he := congrFun (freqPart_add_compl A F) (n:ZMod J)
+    have eq : F (n:ZMod J)-P (n:ZMod J)=g (n:ZMod J) := by
+      change P (n:ZMod J)+g (n:ZMod J)=F (n:ZMod J) at he
+      rw [←he]; abel
+    have h := (Finset.mem_filter.mp hn).2
+    rw [eq] at h
+    simpa only [mul_pow] using pow_le_pow_left₀ hJ.le h.le 2
+  have hsum := Finset.sum_le_sum hlarge
+  simp only [Finset.sum_const,nsmul_eq_mul,←Finset.sum_mul] at hsum
+  have hsub := Finset.sum_le_sum_of_subset_of_nonneg (show bad ⊆ Finset.Icc X (X+H) from Finset.filter_subset _ _)
+    (f:=fun n : ℕ => ‖g (n:ZMod J)‖^2) (fun _ _ _ => sq_nonneg _)
+  have htotal := hsum.trans (mul_le_mul_of_nonneg_right hsub (sq_nonneg s))
+  have hh := hbound.trans (mul_le_mul_of_nonneg_left htot (by positivity))
+  have h2 := mul_le_mul_of_nonneg_right hh (sq_nonneg s)
+  dsimp only [L] at h2
+  field_simp [hs.ne'] at h2
+  apply le_of_mul_le_mul_right (a:=(J:ℝ)^2) _ (by positivity)
+  nlinarith only [mul_le_mul_of_nonneg_right htotal (show 0≤(K:ℝ)*s^2 by positivity),h2]
+
+private noncomputable def selbergCycle (J U N : ℕ) [NeZero J] (k : ZMod J) : ℂ :=
+  if k.val ≤ U then (selbergChen N k.val:ℂ) else 0
+
+private theorem selbergCycle_exact {J U n : ℕ} [NeZero J] (hJ : 2*U<J) (hn : n≤U) (N : ℕ) :
+    targetConvolution (selbergCycle J U N) (selbergCycle J U N) (n:ZMod J) =
+      (pairWeight (selbergChen N) n : ℂ) := by
+  classical
+  let f := selbergCycle J U N
+  let D := (Finset.range (n+1)).image (fun a : ℕ => (a:ZMod J))
+  have hval (k : ZMod J) (hk : f k≠0) : k.val≤U := by
+    by_contra hy
+    exact hk (by simp [f,selbergCycle,hy])
+  have hzero (k : ZMod J) (_ : k∈Finset.univ) (hk : k∉D) : f k*f ((n:ZMod J)-k)=0 := by
+    by_contra h
+    have h₁ := hval k (left_ne_zero_of_mul h)
+    have h₂ := hval _ (right_ne_zero_of_mul h)
+    have he : ((k.val+((n:ZMod J)-k).val : ℕ):ZMod J) = n := by
+      simp only [Nat.cast_add,ZMod.natCast_zmod_val]; abel
+    have hsum := congrArg ZMod.val he
+    rw [ZMod.val_natCast_of_lt (by omega),ZMod.val_natCast_of_lt (by omega)] at hsum
+    exact hk (Finset.mem_image.mpr ⟨k.val,Finset.mem_range.mpr (by omega),ZMod.natCast_zmod_val _⟩)
+  have hinj : Set.InjOn (fun a : ℕ => (a:ZMod J)) (Finset.range (n+1) : Finset ℕ) := by
+    intro a ha b hb he
+    have ha' := Finset.mem_range.mp ha
+    have hb' := Finset.mem_range.mp hb
+    simpa only [ZMod.val_natCast_of_lt (show a<J by omega),ZMod.val_natCast_of_lt (show b<J by omega)] using congrArg ZMod.val he
+  change (∑ k, f k*f ((n:ZMod J)-k)) = _
+  rw [←Finset.sum_subset (Finset.subset_univ D) hzero]
+  dsimp only [D]
+  rw [Finset.sum_image hinj]
+  simp only [pairWeight,Complex.ofReal_sum,Complex.ofReal_mul]
+  apply Finset.sum_congr rfl
+  intro a ha
+  have h := Finset.mem_range.mp ha
+  have he : (n:ZMod J)-(a:ZMod J) = ((n-a:ℕ):ZMod J) := (Nat.cast_sub (by omega)).symm
+  simp only [he,f,selbergCycle,ZMod.val_natCast_of_lt (show a<J by omega),
+    ZMod.val_natCast_of_lt (show n-a<J by omega),ite_eq_left (show a≤U by omega),ite_eq_left (show n-a≤U by omega)]
+
+-- Retain the six congruence harmonics and at most s^4 further bands of width
+-- comparable to 1/H, selected from the spectrum of the actual summand weight.
+theorem chen_selberg_spectral_window (X H : ℕ) (hH : 0<H) (s : ℝ) (hs : 0<s) :
+    let U := X+H
+    let J := 96*(U+1)
+    let K := U/H+1
+    letI : NeZero J := ⟨by dsimp [J]; omega⟩
+    let f := selbergCycle J U (U+2)
+    let keep := Finset.univ.image (fun b : ZMod 6 => ((J/6*b.val:ℕ):ZMod J))
+    ∃ S : Finset (ZMod J), (S.card:ℝ) ≤ s^4 ∧
+      let P := freqPart (S.biUnion (frequencyBand K) ∪ keep) (targetConvolution f f)
+      let bad := (exceptions X H).filter (fun n : ℕ =>
+        (2*n.sqrt*Nat.log 2 n:ℕ) + (J:ℝ)/s < ‖P (n:ZMod J)‖)
+      (bad.card:ℝ)*s^2 ≤ 384*H := by
+  classical
+  intro U J K f keep
+  let inst : NeZero J := ⟨by dsimp [J]; omega⟩
+  have hU : H≤U := by dsimp [U]; omega
+  have hstep : U/H*H≤U := Nat.div_mul_le_self _ _
+  have hK : 0<K := Nat.succ_pos _
+  have hKH : K*H ≤ 2*U := by dsimp only [K]; rw [Nat.add_mul,Nat.one_mul]; omega
+  have htop : U+1 ≤ K*H := by
+    have h := Nat.mod_add_div U H
+    rw [Nat.mul_comm H (U/H)] at h
+    have hr := Nat.mod_lt U hH
+    dsimp only [K]; rw [Nat.add_mul,Nat.one_mul]; omega
+  have hJ : 2*U<J := by dsimp [J]; omega
+  have hw : 16*H*K ≤ J := by rw [show 16*H*K=16*(K*H) by ring]; dsimp only [J]; omega
+  have hKJ : K≤J := (by simpa only [Nat.mul_one] using Nat.mul_le_mul_left K hH : K≤K*H).trans (hKH.trans hJ.le)
+  have hf (k : ZMod J) : ‖f k‖ ≤ 1 := by
+    dsimp [f,selbergCycle]; split
+    · rw [Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg (selbergChen_bounds _ _).1]; exact (selbergChen_bounds _ _).2
+    · simp
+  obtain ⟨S,hS,hwin⟩ := square_spectral_bands K hK hKJ keep f hf s hs
+  refine ⟨S,hS,?_⟩
+  intro P bad
+  have hb := hwin X H hw (by change U<J; omega)
+  dsimp only at hb
+  let F := targetConvolution f f
+  let D := (Finset.Icc X (X+H)).filter (fun n : ℕ => (J:ℝ)< ‖F (n:ZMod J)-P (n:ZMod J)‖*s)
+  have hd : (D.card:ℝ)*K*s^2 ≤ 4*J := hb
+  have hsub : bad ⊆ D := by
+    intro n hn
+    obtain ⟨he,hp⟩ := Finset.mem_filter.mp hn
+    have hi := (Finset.mem_filter.mp he).1
+    have hnu := (Finset.mem_Icc.mp hi).2
+    have hcoeff := selbergCycle_exact hJ hnu (U+2)
+    change F (n:ZMod J) = _ at hcoeff
+    have hwgt : 0 ≤ pairWeight (selbergChen (U+2)) n := Finset.sum_nonneg fun _ _ =>
+      mul_nonneg (selbergChen_bounds _ _).1 (selbergChen_bounds _ _).1
+    have hnrm : ‖F (n:ZMod J)‖ ≤ (2*n.sqrt*Nat.log 2 n:ℕ) := by
+      rw [hcoeff,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hwgt]; exact chen_selberg_full he _
+    have hdiff := norm_sub_norm_le (P (n:ZMod J)) (F (n:ZMod J))
+    rw [norm_sub_rev] at hdiff
+    exact Finset.mem_filter.mpr ⟨hi,(div_lt_iff₀ hs).mp (by linarith only [hp,hdiff,hnrm])⟩
+  have hc : (bad.card:ℝ) ≤ D.card := by exact_mod_cast Finset.card_le_card hsub
+  have hu : (U:ℝ)+1 ≤ K*(H:ℝ) := by exact_mod_cast htop
+  have hj : (J:ℝ)=96*((U:ℝ)+1) := by dsimp [J]; push_cast; ring
+  apply le_of_mul_le_mul_right (a:=(K:ℝ)) _ (by exact_mod_cast hK)
+  linarith only [hd,mul_le_mul_of_nonneg_right hc (show 0≤(K:ℝ)*s^2 by positivity),hu,hj]
+
+-- At rational frequencies with a common denominator the exact Fourier main
+-- term is a sum of nonnegative products of actual residue-class masses.
+private noncomputable def residueMass {J q : ℕ} [NeZero J] [NeZero q]
+    (f : ZMod J → ℝ) (a : ZMod q) : ℝ :=
+  ∑ p, if (p.val:ZMod q)=a then f p else 0
+
+private theorem rational_frequency {J q : ℕ} [NeZero J] [NeZero q] (hq : q ∣ J)
+    (f : ZMod J → ℝ) (b : ZMod q) :
+    ZMod.dft (fun p => (f p:ℂ)) ((J/q*b.val:ℕ):ZMod J) =
+      ZMod.dft (fun a => (residueMass f a:ℂ)) b := by
+  classical
+  have hdiv := Nat.div_mul_cancel hq
+  have e (p : ZMod J) :
+      ZMod.stdAddChar (-(p*((J/q*b.val:ℕ):ZMod J))) =
+        ZMod.stdAddChar (-((p.val:ZMod q)*b)) := by
+    let d := J/q
+    change ZMod.stdAddChar (-(p*((d*b.val:ℕ):ZMod J))) = _
+    have h₁ : -(p*((d*b.val:ℕ):ZMod J)) = ((-((p.val:ℤ)*d*b.val):ℤ):ZMod J) := by
+      push_cast; rw [ZMod.natCast_zmod_val]; ring
+    have h₂ : -((p.val:ZMod q)*b) = ((-((p.val:ℤ)*b.val):ℤ):ZMod q) := by
+      push_cast; rw [ZMod.natCast_zmod_val]
+    rw [h₁,h₂,ZMod.stdAddChar_coe,ZMod.stdAddChar_coe]
+    congr 1
+    have hJq : (d:ℂ)*q = J := by exact_mod_cast hdiv
+    have hJ : (J:ℂ)≠0 := NeZero.ne _
+    have hq' : (q:ℂ)≠0 := NeZero.ne _
+    push_cast
+    field_simp
+    rw [←hJq]; ring
+  simp only [ZMod.dft_apply,smul_eq_mul,residueMass,Complex.ofReal_sum,Finset.mul_sum]
+  rw [Finset.sum_comm (s:=Finset.univ (α:=ZMod q))]
+  apply Finset.sum_congr rfl
+  intro p _
+  simp only [apply_ite,Complex.ofReal_zero,mul_zero,Finset.sum_ite_eq,Finset.mem_univ,↓reduceIte,e]
+
+theorem chen_rational_main {J q : ℕ} [NeZero J] [NeZero q] (hq : q∣J)
+    (U N n : ℕ) (r : ZMod q) :
+    let f := fun p : ZMod J => if p.val≤U then selbergChen N p.val else 0
+    let band := (∑ b : ZMod q, ZMod.stdAddChar (b*(n:ZMod q)) *
+      ZMod.dft (selbergCycle J U N) ((J/q*b.val:ℕ):ZMod J)^2)/(J:ℂ)
+    (q:ℝ)*residueMass f r * residueMass f ((n:ZMod q)-r) ≤ (J:ℝ)*band.re := by
+  classical
+  intro f band
+  let B (a : ZMod q) : ℂ := (residueMass f a:ℂ)
+  have hnon (a : ZMod q) : 0 ≤ residueMass f a := by
+    unfold residueMass
+    apply Finset.sum_nonneg
+    intro p _
+    by_cases h : (p.val:ZMod q)=a <;> simp only [h,↓reduceIte,le_refl]
+    dsimp [f]; split <;> simp [(selbergChen_bounds _ _).1]
+  have hf : (fun p => (f p:ℂ)) = selbergCycle J U N := by
+    funext p; dsimp [f,selbergCycle]; split <;> rfl
+  have hselect (b : ZMod q) : ZMod.dft (selbergCycle J U N) ((J/q*b.val:ℕ):ZMod J) = ZMod.dft B b := by
+    rw [←hf]; exact rational_frequency hq f b
+  have hinv := congrFun (ZMod.dft.symm_apply_apply (targetConvolution B B)) (n:ZMod q)
+  rw [ZMod.invDFT_apply] at hinv
+  simp only [smul_eq_mul,target_dft,←sq] at hinv
+  have hmain : (J:ℂ)*band = (q:ℂ)*targetConvolution B B (n:ZMod q) := by
+    dsimp only [band]
+    rw [mul_div_cancel₀ _ (NeZero.ne (J:ℂ))]
+    simp_rw [hselect]
+    rw [←hinv,mul_inv_cancel_left₀ (NeZero.ne (q:ℂ))]
+  have hsum : (targetConvolution B B (n:ZMod q)).re =
+      ∑ a, residueMass f a*residueMass f ((n:ZMod q)-a) := by simp [targetConvolution,B,Complex.re_sum]
+  have he := congrArg Complex.re hmain
+  simp only [Complex.mul_re,Complex.natCast_re,Complex.natCast_im,zero_mul,sub_zero,hsum] at he
+  rw [he,mul_assoc]
+  exact mul_le_mul_of_nonneg_left (Finset.single_le_sum (s:=Finset.univ)
+    (f:=fun a => residueMass f a*residueMass f ((n:ZMod q)-a))
+    (fun a _ => mul_nonneg (hnon _) (hnon _)) (Finset.mem_univ r)) (Nat.cast_nonneg q)
+
+-- The lower bound uses the Chen primes in the specified residue class, counted once each.
+private noncomputable def chenResidues (U : ℕ) {q : ℕ} (r : ZMod q) : Finset ℕ := by
+  classical
+  exact (Finset.range (U+1)).filter (fun p : ℕ => chen p ∧ (p:ZMod q)=r)
+
+private theorem residueMass_chen_count {J q U : ℕ} [NeZero J] [NeZero q] (hU : U<J) (r : ZMod q) :
+    let C := chenResidues U r
+    let f := fun k : ZMod J => if k.val≤U then selbergChen (U+2) k.val else 0
+    (C.card:ℝ)*(Real.log 2)^2 ≤ residueMass f r*(Real.log ((U+2:ℕ):ℝ))^2 := by
+  classical
+  intro C f
+  let w (k : ZMod J) := if (k.val:ZMod q)=r then f k else 0
+  have hw (k : ZMod J) : 0≤w k := by
+    dsimp [w,f]; split
+    · split <;> simp [(selbergChen_bounds _ _).1]
+    · rfl
+  have hpt (p : ℕ) (hp : p∈C) : (Real.log 2)^2 ≤ w (p:ZMod J)*(Real.log ((U+2:ℕ):ℝ))^2 := by
+    obtain ⟨hi,hchen,hr⟩ := Finset.mem_filter.mp hp
+    have hlu : p≤U := Nat.le_of_lt_succ (Finset.mem_range.mp hi)
+    have hN : p+2≤U+2 := by omega
+    have hw' : w (p:ZMod J)=selbergChen (U+2) p := by simp only [w,f,ZMod.val_natCast_of_lt (hlu.trans_lt hU),ite_eq_left hr,ite_eq_left hlu]
+    rw [hw']
+    exact (chen_selberg_floor hchen hN).trans (mul_le_mul_of_nonneg_left
+      (pow_le_pow_left₀ (Real.log_natCast_nonneg _) (Real.log_le_log (by positivity) (by exact_mod_cast hN)) 2)
+      (selbergChen_bounds _ _).1)
+  have hi : Set.InjOn (fun p : ℕ => (p:ZMod J)) (C : Set ℕ) := by
+    intro a ha b hb he
+    have h₁ := Finset.mem_range.mp (Finset.mem_filter.mp ha).1
+    have h₂ := Finset.mem_range.mp (Finset.mem_filter.mp hb).1
+    simpa only [ZMod.val_natCast_of_lt (show a<J by omega),ZMod.val_natCast_of_lt (show b<J by omega)] using congrArg ZMod.val he
+  have h := Finset.sum_le_sum hpt
+  simp only [Finset.sum_const,nsmul_eq_mul,←Finset.sum_mul] at h
+  rw [←Finset.sum_image (f:=w) hi] at h
+  exact h.trans (mul_le_mul_of_nonneg_right (Finset.sum_le_univ_sum_of_nonneg hw) (sq_nonneg _))
+
+theorem chen_sixth_harmonics {J U n : ℕ} [NeZero J] (hJ : 6∣J) (hU : U<J)
+    (hn : Nat.mod n 6=4) :
+    let C := chenResidues U (5:ZMod 6)
+    let band := (∑ b : ZMod 6, ZMod.stdAddChar (b*(n:ZMod 6)) *
+      ZMod.dft (selbergCycle J U (U+2)) ((J/6*b.val:ℕ):ZMod J)^2)/(J:ℂ)
+    6*((C.card:ℝ)*(Real.log 2)^2)^2 ≤ (J:ℝ)*band.re*(Real.log ((U+2:ℕ):ℝ))^4 := by
+  classical
+  intro C band
+  let f := fun k : ZMod J => if k.val≤U then selbergChen (U+2) k.val else 0
+  have h := chen_rational_main hJ U (U+2) n (5:ZMod 6)
+  change (6:ℝ)*residueMass f 5*residueMass f ((n:ZMod 6)-5) ≤ (J:ℝ)*band.re at h
+  have hn' : (n:ZMod 6)=4 := by
+    apply ZMod.val_injective 6
+    rw [ZMod.val_natCast]; exact hn
+  rw [hn',show (4:ZMod 6)-5=5 by decide] at h
+  have hcount := residueMass_chen_count (q:=6) hU 5
+  change (C.card:ℝ)*(Real.log 2)^2 ≤ residueMass f 5*(Real.log ((U+2:ℕ):ℝ))^2 at hcount
+  have hsq := pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg _) (sq_nonneg _)) hcount 2
+  linarith only [hsq,mul_le_mul_of_nonneg_right h (show 0≤(Real.log ((U+2:ℕ):ℝ))^4 by positivity)]
+
 end
 
 end Conjectures.Goldbach.ChenWindow
