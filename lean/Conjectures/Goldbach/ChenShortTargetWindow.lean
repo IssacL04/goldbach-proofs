@@ -1,4 +1,5 @@
 import Mathlib
+import Conjectures.Goldbach.FareyInitialSieveLower
 
 namespace Conjectures.Goldbach.ChenWindow
 
@@ -1176,5 +1177,629 @@ theorem chen_exceptions_le_lags (X H N z y : ℕ) (M : ℕ → ℝ) (L K D : ℝ
   have hcp : 0 < (S.card : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hcard
   apply (le_of_mul_le_mul_right ?_ hcp : _ ≤ _)
   nlinarith only [hsq.trans hadj]
+
+
+-- Each subset in the Brun expansion imposes one set of residues per prime.
+private theorem simultaneous_modEq (P : Finset ℕ) (hp : ∀ p ∈ P, Nat.Prime p)
+    {a b : ℕ} (h : ∀ p ∈ P, a ≡ b [MOD p]) : a ≡ b [MOD ∏ p ∈ P, p] := by
+  induction P using Finset.induction_on with
+  | empty => simp [Nat.ModEq, Nat.mod_one]
+  | insert p T hne ih =>
+    have hT (q : ℕ) (hq : q ∈ T) := hp q (Finset.mem_insert_of_mem hq)
+    have hcop : p.Coprime (∏ q ∈ T, q) := Nat.coprime_prod_right_iff.mpr
+      (fun q hq => (Nat.coprime_primes (hp p (Finset.mem_insert_self _ _)) (hT q hq)).mpr
+        (fun e => hne (e ▸ hq)))
+    rw [Finset.prod_insert hne]
+    exact (Nat.modEq_and_modEq_iff_modEq_mul hcop).mp
+      ⟨h p (Finset.mem_insert_self _ _), ih hT (fun q hq => h q (Finset.mem_insert_of_mem hq))⟩
+
+private theorem roots_per_period (P : Finset ℕ) (hp : ∀ p ∈ P, Nat.Prime p)
+    (F : ℕ → Finset ℕ) (hF : ∀ p ∈ P, F p ⊆ Finset.range p) :
+    ((Finset.range (∏ p ∈ P, p)).filter fun a => ∀ p ∈ P, a % p ∈ F p).card =
+      ∏ p ∈ P, (F p).card := by
+  classical
+  let W := ∏ p ∈ P, p
+  let A := (Finset.range W).filter (fun a => ∀ p ∈ P, a % p ∈ F p)
+  let R := (p : P) → ↥(F p.val)
+  let f (a : A) (p : P) : ↥(F p.val) :=
+    ⟨a.val % p.val, (Finset.mem_filter.mp a.property).2 p.val p.property⟩
+  have hi : Function.Injective f := by
+    intro a b h
+    have he := simultaneous_modEq P hp (fun p h => congrArg Subtype.val (congrFun ‹f a = f b› ⟨p,h⟩))
+    apply Subtype.ext
+    have ha := Finset.mem_range.mp (Finset.mem_filter.mp a.property).1
+    have hb := Finset.mem_range.mp (Finset.mem_filter.mp b.property).1
+    change a.val % W = b.val % W at he
+    simpa only [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] using he
+  have hs : Function.Surjective f := by
+    intro t
+    let res (p : ℕ) := if h : p ∈ P then (t ⟨p,h⟩).val else 0
+    have hne (p : ℕ) (h : p ∈ P) : id p ≠ 0 := (hp p h).ne_zero
+    have hco : Set.Pairwise (P : Set ℕ) (fun x y => (id x).Coprime (id y)) :=
+      fun _ hx _ hy he => (Nat.coprime_primes (hp _ hx) (hp _ hy)).mpr he
+    let c := Nat.chineseRemainderOfFinset res id P hne hco
+    have hc : c.val < W := Nat.chineseRemainderOfFinset_lt_prod res id hne hco
+    have hr (p : P) : c.val % p.val = (t p).val := by
+      have h := c.property p.val p.property
+      have hl := Finset.mem_range.mp (hF _ p.property (t p).property)
+      simpa [Nat.ModEq, res, p.property, Nat.mod_eq_of_lt hl] using h
+    have ha : c.val ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_range.mpr hc,
+      fun p h => (hr ⟨p,h⟩) ▸ (t ⟨p,h⟩).property⟩
+    exact ⟨⟨c.val,ha⟩, funext (fun p => Subtype.ext (hr p))⟩
+  have hc := Fintype.card_congr (Equiv.ofBijective f ⟨hi,hs⟩)
+  simp only [Fintype.card_coe, Fintype.card_pi] at hc
+  exact hc.trans (Finset.prod_attach P (fun p => (F p).card))
+
+private theorem periodic_count_error (Q : ℕ → Prop) [DecidablePred Q] {W : ℕ}
+    (hW : 0 < W) (hper : ∀ k, Q (k+W) = Q k) (x : ℕ) :
+    |(Nat.count Q x : ℝ) - (x : ℝ) * Nat.count Q W / W| ≤ W := by
+  have blocks (a b : ℕ) : Nat.count Q (b+a*W) = Nat.count Q b + a*Nat.count Q W := by
+    induction a with
+    | zero => simp
+    | succ a ih =>
+      rw [Nat.succ_mul, ← Nat.add_assoc, Nat.count_add']
+      simp_rw [show ∀ k, Q (k+W) = Q k from hper]
+      rw [ih, Nat.succ_mul, Nat.add_assoc]
+  have hd : x % W + (x/W)*W = x := by simpa only [Nat.mul_comm W] using Nat.mod_add_div x W
+  have hb := blocks (x/W) (x%W)
+  rw [hd] at hb
+  have hb' : (Nat.count Q x : ℝ) = Nat.count Q (x%W) + ((x/W:ℕ):ℝ)*Nat.count Q W := by exact_mod_cast hb
+  have hd' : (x:ℝ) = ((x%W:ℕ):ℝ) + ((x/W:ℕ):ℝ)*W := by exact_mod_cast hd.symm
+  have hwpos : (0 : ℝ) < W := by exact_mod_cast hW
+  have htail : (Nat.count Q (x%W) : ℝ) ≤ W := by
+    exact_mod_cast (Nat.count_le Q).trans (Nat.mod_lt _ hW).le
+  have hz : 0 ≤ ((x%W : ℕ):ℝ)/W * Nat.count Q W := by positivity
+  have hfrac : ((x%W : ℕ):ℝ)/W ≤ 1 :=
+    (div_le_one hwpos).mpr (by exact_mod_cast (Nat.mod_lt x hW).le)
+  have hm : ((x%W : ℕ):ℝ)/W * Nat.count Q W ≤ W := by
+    have h := mul_le_mul_of_nonneg_right hfrac (by positivity : 0 ≤ (Nat.count Q W : ℝ))
+    have h' : (Nat.count Q W : ℝ) ≤ W := by exact_mod_cast (Nat.count_le Q : Nat.count Q W ≤ W)
+    linarith
+  have hmain : (x : ℝ) * Nat.count Q W / W =
+      ((x/W:ℕ):ℝ)*Nat.count Q W + ((x%W : ℕ):ℝ)/W * Nat.count Q W := by
+    conv_lhs => rw [hd']
+    field_simp
+    ring
+  rw [hb',hmain,abs_le]
+  constructor <;> linarith [show 0 ≤ (Nat.count Q (x%W) : ℝ) by positivity]
+
+private theorem squarefree_root_round (x : ℕ) (P : Finset ℕ) (hp : ∀ p ∈ P, Nat.Prime p)
+    (F : ℕ → Finset ℕ) (hF : ∀ p ∈ P, F p ⊆ Finset.range p) :
+    |(((Finset.range x).filter fun a => ∀ p ∈ P, a % p ∈ F p).card : ℝ) -
+      (x : ℝ) * ∏ p ∈ P, ((F p).card : ℝ) / p| ≤ ((∏ p ∈ P, p : ℕ) : ℝ) := by
+  classical
+  let W := ∏ p ∈ P, p
+  let Q := fun a : ℕ => ∀ p ∈ P, a % p ∈ F p
+  have hW : 0 < W := Finset.prod_pos (fun p h => (hp p h).pos)
+  have per : ∀ k, Q (k+W) = Q k := by
+    intro a
+    apply propext
+    have he (p : ℕ) (h : p ∈ P) : (a+W) % p = a % p := by
+      have hd : p ∣ W := Finset.dvd_prod_of_mem id h
+      rw [Nat.add_mod, Nat.mod_eq_zero_of_dvd hd, Nat.add_zero, Nat.mod_mod]
+    exact ⟨fun h p hp => he p hp ▸ h p hp, fun h p hp => (he p hp).symm ▸ h p hp⟩
+  have hb := periodic_count_error Q hW per x
+  have hr : Nat.count Q W = ∏ p ∈ P, (F p).card := by
+    rw [Nat.count_eq_card_filter_range]
+    exact roots_per_period P hp F hF
+  rw [hr, Nat.count_eq_card_filter_range] at hb
+  simpa only [W, Q, Finset.prod_div_distrib, Nat.cast_prod, mul_div_assoc] using hb
+
+
+-- The selections in the Brun expansion have distinct squarefree products.
+private theorem brun_round {m : ℕ} (A : Fin m → Finset ℕ) (k : Fin m → ℕ)
+    (hp : ∀ j p, p ∈ A j → p.Prime) (hd : Pairwise (fun j l => Disjoint (A j) (A l)))
+    (F : ℕ → Finset ℕ) (hF : ∀ p, F p ⊆ Finset.range p) (W x : ℕ)
+    (hsup : ∀ f ∈ ErdosStraus.BrunHooley.choices A k,
+      ErdosStraus.BrunHooley.selectedProduct f ≤ W) :
+    let w := fun p => ((F p).card : ℝ) / p
+    ∃ E : ℝ, ((ErdosStraus.BrunHooley.choices A k).card : ℝ)*E ≤ (W : ℝ)^2 ∧
+      ∀ f ∈ ErdosStraus.BrunHooley.choices A k,
+        |ErdosStraus.RoughEstimates.intersectionCount (Finset.range x) (fun p a => a % p ∈ F p)
+          (ErdosStraus.BrunHooley.selected f) - (x:ℝ)*∏ j, ∏ p ∈ f j, w p| ≤ E := by
+  classical
+  open ErdosStraus.BrunHooley in
+  have hc := choices_card_le_of_product_le A hp hd k W hsup
+  refine ⟨W, ?_, ?_⟩
+  · rw [sq]
+    exact mul_le_mul_of_nonneg_right (by exact_mod_cast hc) (Nat.cast_nonneg _)
+  · intro f hf
+    open ErdosStraus.BrunHooley in
+    have hpr := selected_primes hp hf
+    have h := squarefree_root_round x _ hpr F (fun p _ => hF p)
+    have hdis : (↑(Finset.univ : Finset (Fin m)) : Set (Fin m)).PairwiseDisjoint f := by
+      intro i _ j _ hij
+      exact Disjoint.mono ((ErdosStraus.BrunHooley.mem_choices.mp hf i).1)
+        ((ErdosStraus.BrunHooley.mem_choices.mp hf j).1) (hd hij)
+    unfold ErdosStraus.BrunHooley.selected at h
+    rw [Finset.prod_biUnion hdis] at h
+    have hW : (∏ p ∈ Finset.univ.biUnion f, p) ≤ W := hsup f hf
+    have hW' : ((∏ p ∈ Finset.univ.biUnion f, p : ℕ) : ℝ) ≤ W := by exact_mod_cast hW
+    unfold ErdosStraus.RoughEstimates.intersectionCount ErdosStraus.BrunHooley.selected
+    convert! h.trans hW' using 5
+    ext a
+    simp
+
+private noncomputable def brunLoss (K : ℕ) : ℝ := Real.exp 112 / 2^(2*K)
+
+private theorem four_class_tail {m : ℕ} (K : ℕ) (P : Fin m → Finset ℕ) (w : ℕ → ℝ)
+    (hw : ∀ j p, p ∈ P j → 0 ≤ w p) (hmass : ∀ j, ∑ p ∈ P j, w p ≤ 16)
+    (hprod : ∀ j, Real.exp (-80) ≤ ∏ p ∈ P j, (1-w p)) :
+    (∑ j : Fin m, ((∑ p ∈ P j, w p)^(2*FareyBrun.rank K j.val+1) /
+      ((2*FareyBrun.rank K j.val+1).factorial : ℝ)) / (∏ p ∈ P j, (1-w p))) ≤ brunLoss K := by
+  let d := fun j : ℕ => 2*FareyBrun.rank K j+1
+  let t := fun k : ℕ => (32:ℝ)^k/(k.factorial:ℝ)
+  have hi : Function.Injective d := by intro a b he; dsimp [d,FareyBrun.rank] at he; omega
+  have hpoint (j : Fin m) :
+      ((∑ p ∈ P j, w p)^(d j.val)/((d j.val).factorial : ℝ)) / (∏ p ∈ P j, (1-w p)) ≤
+        (Real.exp 80 / 2^(2*K))*t (d j.val) := by
+    have hpow := pow_le_pow_left₀ (Finset.sum_nonneg (fun p hp => hw j p hp)) (hmass j) (d j.val)
+    have hf : (0:ℝ) < (d j.val).factorial := by positivity
+    have hfrac := div_le_div_of_nonneg_right hpow hf.le
+    refine (div_le_div₀ (by positivity : 0 ≤ (16:ℝ)^(d j.val)/((d j.val).factorial : ℝ))
+      hfrac (Real.exp_pos _) (hprod j)).trans ?_
+    have hk : 2*K ≤ d j.val := by dsimp [d,FareyBrun.rank]; omega
+    have h2 := pow_le_pow_right₀ (by norm_num : (1:ℝ) ≤ 2) hk
+    dsimp [t]
+    rw [show (32:ℝ) = 2*16 by norm_num, mul_pow, Real.exp_neg, div_inv_eq_mul]
+    field_simp
+    exact h2
+  have hseries : ∑ j : Fin m, t (d j.val) ≤ Real.exp 32 := by
+    rw [Fin.sum_univ_eq_sum_range (fun j => t (d j))]
+    rw [←Finset.sum_image (f := t) (g := d) (fun a _ b _ h => hi h)]
+    have hsub : (Finset.range m).image d ⊆ Finset.range (d m + 1) := by
+      rintro k hk
+      obtain ⟨j,hj,rfl⟩ := Finset.mem_image.mp hk
+      have := Finset.mem_range.mp hj
+      exact Finset.mem_range.mpr (by dsimp [d,FareyBrun.rank]; omega)
+    exact (Finset.sum_le_sum_of_subset_of_nonneg (f := t) hsub
+      (fun _ _ _ => by dsimp [t]; positivity)).trans (Real.sum_le_exp_of_nonneg (by norm_num) _)
+  refine (Finset.sum_le_sum (s := Finset.univ) (fun j _ => hpoint j)).trans ?_
+  rw [← Finset.mul_sum]
+  refine (mul_le_mul_of_nonneg_left hseries (by positivity)).trans_eq ?_
+  unfold brunLoss
+  rw [show (112:ℝ) = 80+32 by norm_num,Real.exp_add]
+  ring
+
+-- A finite sieve on an arbitrary family of at most four forbidden residues at each prime.
+theorem brun_four_residues (z x K : ℕ) (hz : 2 ≤ z) (F : ℕ → Finset ℕ)
+    (hF : ∀ p, F p ⊆ Finset.range p)
+    (hfour : ∀ p, (F p).card ≤ 4)
+    (hlocal : ∀ p ∈ Nat.primesLE z, 5*(F p).card ≤ 4*p) :
+    let w := fun p => ((F p).card : ℝ) / p
+    let W := z^(8*(K+2))
+    (x:ℝ)*(∏ p ∈ Nat.primesLE z, (1-w p))*(1-brunLoss K*Real.exp (brunLoss K)) -
+      (1+2*(FareyBrun.blockCount z : ℝ))*(W:ℝ)^2 ≤
+        (((Finset.range x).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ F p)).card : ℝ) := by
+  classical
+  let m := FareyBrun.blockCount z
+  let P := fun j : Fin m => FareyBrun.blocks 1 z j.val
+  let w := fun p : ℕ => ((F p).card : ℝ) / p
+  let W := z^(8*(K+2))
+  have hall : FareyBrun.good 1 z = Nat.primesLE z := by
+    ext p
+    simp only [FareyBrun.good, FareyBrun.primes, Finset.mem_filter, Finset.mem_Icc, Nat.mem_primesLE]
+    constructor
+    · exact fun h => ⟨h.1.1.2,h.1.2⟩
+    · rintro ⟨hle,hp⟩
+      exact ⟨⟨⟨hp.two_le,hle⟩,hp⟩, hp.not_dvd_one⟩
+  have cover : Finset.univ.biUnion P = Nat.primesLE z := (FareyBrun.block_cover 1 z hz).trans hall
+  have hP (j : Fin m) {p : ℕ} (hp : p ∈ P j) : p ∈ Nat.primesLE z :=
+    cover ▸ Finset.mem_biUnion.mpr ⟨j,Finset.mem_univ _,hp⟩
+  have hpr (j : Fin m) (p : ℕ) (hp : p ∈ P j) := (Nat.mem_primesLE.mp (hP j hp)).2
+  have hd : Pairwise (fun i j => Disjoint (P i) (P j)) := FareyBrun.block_disjoint 1 z hz
+  have hw (j : Fin m) (p : ℕ) (hp : p ∈ P j) : 0 ≤ w p ∧ w p ≤ 4/5 := by
+    refine ⟨by dsimp [w]; positivity, ?_⟩
+    have hp0 : (0:ℝ) < p := by exact_mod_cast (hpr j p hp).pos
+    have h := hlocal p (hP j hp)
+    dsimp [w]
+    rw [div_le_div_iff₀ hp0 (by norm_num : (0:ℝ) < 5)]
+    exact_mod_cast (show (F p).card*5 ≤ 4*p by simpa [Nat.mul_comm 5] using h)
+  have hmass (j : Fin m) : ∑ p ∈ P j, w p ≤ 16 := by
+    have h : ∑ p ∈ P j, w p ≤ ∑ p ∈ P j, 2*(2/(p:ℝ)) := by
+      apply Finset.sum_le_sum
+      intro p _
+      dsimp [w]
+      rw [← mul_div_assoc]
+      apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg _)
+      exact_mod_cast hfour p
+    rw [←Finset.mul_sum] at h
+    linarith only [h, FareyBrun.block_mass 1 z j.val hz]
+  have hprod (j : Fin m) : Real.exp (-80) ≤ ∏ p ∈ P j, (1-w p) := by
+    calc
+      _ ≤ Real.exp (∑ p ∈ P j, (-5)*w p) := by
+        rw [←Finset.mul_sum]; exact Real.exp_le_exp.mpr (by linarith only [hmass j])
+      _ = _ := Real.exp_sum _ _
+      _ ≤ _ := by
+        apply Finset.prod_le_prod₀ (fun p _ => (Real.exp_pos _).le)
+        intro p hp
+        have ⟨hlo,hhi⟩ := hw j p hp
+        have hv : 0 < 1-w p := by linarith
+        have hinv : (1-w p)⁻¹ ≤ 5 := by rw [inv_eq_one_div,div_le_iff₀ hv]; linarith
+        have can := inv_mul_cancel₀ hv.ne'
+        have h := Real.one_sub_inv_le_log_of_pos hv
+        apply (Real.le_log_iff_exp_le hv).mp
+        nlinarith only [h, can, mul_le_mul_of_nonneg_right hinv hlo]
+  have hround (k : Fin m → ℕ) (hk : ∀ j, k j ≤ 2*FareyBrun.rank K j.val+1) :=
+    brun_round P k hpr hd F hF W x (fun f hf => by
+      have h := FareyBrun.rank_support K P hd (by exact_mod_cast (by omega : 1 ≤ z) : (1:ℝ) ≤ z)
+        (fun j p hp => (Finset.mem_filter.mp hp).2.2) k hk hf
+      exact_mod_cast h)
+  have hh := FareyBrun.finite_block_lower (Finset.range x) P (fun p a => a % p ∈ F p)
+    (fun j => FareyBrun.rank K j.val) w (x:ℝ) ((W:ℝ)^2) (brunLoss K)
+    (Nat.cast_nonneg _) (fun j p hp => ⟨(hw j p hp).1,lt_of_le_of_lt (hw j p hp).2 (by norm_num)⟩)
+    (four_class_tail K P w (fun j p hp => (hw j p hp).1) hmass hprod) hround
+  have hV : (∏ j, ∏ p ∈ P j, (1-w p)) = ∏ p ∈ Nat.primesLE z, (1-w p) := by
+    rw [←cover,Finset.prod_biUnion]
+    exact hd.set_pairwise _
+  rw [hV,Fintype.card_fin] at hh
+  dsimp only
+  rw [mul_assoc (x:ℝ)]
+  apply hh.trans
+  apply Nat.cast_le.mpr
+  apply Finset.card_le_card
+  intro a ha
+  simp only [Finset.mem_filter] at ha
+  obtain ⟨hr,hf⟩ := ha
+  refine Finset.mem_filter.mpr ⟨hr,?_⟩
+  intro p hp
+  rw [←cover] at hp
+  obtain ⟨j,_,hj⟩ := Finset.mem_biUnion.mp hp
+  exact hf j p hj
+
+
+private def forbidden (n p : ℕ) : Finset ℕ := Finset.range p \ allowed n p
+
+private theorem forbidden_four (n p : ℕ) : (forbidden n p).card ≤ 4 := by
+  have sub : forbidden n p ⊆ ({0, (-(2 : ZMod p)).val, n % p, (n+2) % p} : Finset ℕ) := by
+    intro a ha
+    obtain ⟨hr,he⟩ := Finset.mem_sdiff.mp ha
+    by_contra h
+    exact he (Finset.mem_sdiff.mpr ⟨hr,h⟩)
+  exact (Finset.card_le_card sub).trans (Finset.card_le_four ..)
+
+private theorem forbidden_fraction {n p : ℕ} (hn : n % 6 = 4) (hp : p.Prime) :
+    5*(forbidden n p).card ≤ 4*p := by
+  have hcard : (forbidden n p).card + (allowed n p).card = p := by
+    have h := Finset.card_sdiff_add_card_eq_card (s := allowed n p) (t := Finset.range p)
+      Finset.sdiff_subset
+    simpa [forbidden] using h
+  by_cases hh : 5 ≤ p
+  · have := forbidden_four n p
+    omega
+  have hp2 := hp.two_le
+  have hp4 : p ≠ 4 := by rintro rfl; exact (by decide : ¬ Nat.Prime 4) hp
+  obtain h | h : p = 2 ∨ p = 3 := by omega
+  · subst p
+    have hr : 1 ∈ allowed n 2 := by
+      simp only [allowed, Finset.mem_sdiff, Finset.mem_range, Finset.mem_insert,
+        Finset.mem_singleton, show n % 2 = 0 by omega, show (n+2) % 2 = 0 by omega,
+        show (-(2 : ZMod 2)).val = 0 by decide]
+      decide
+    have := Finset.card_pos.mpr ⟨1,hr⟩
+    omega
+  · subst p
+    have hr : 2 ∈ allowed n 3 := by
+      simp [allowed, show n % 3 = 1 by omega, show (n+2) % 3 = 0 by omega,
+        show (-(2 : ZMod 3)).val = 1 by decide]
+    have := Finset.card_pos.mpr ⟨2,hr⟩
+    omega
+
+private theorem brun_constant : 1/2 ≤ 1 - brunLoss 200 * Real.exp (brunLoss 200) := by
+  have hpow : Real.exp 112 ≤ (3:ℝ)^112 := by
+    have h := pow_le_pow_left₀ (Real.exp_pos 1).le Real.exp_one_lt_three.le 112
+    simpa only [←Real.exp_nat_mul, Nat.cast_ofNat, mul_one] using h
+  have hsmall : brunLoss 200 ≤ 1/8 := by
+    unfold brunLoss
+    apply (div_le_iff₀ (by positivity)).mpr
+    have hf : (3:ℝ)^112 ≤ ((2:ℝ)^2)^112 := pow_le_pow_left₀ (by norm_num) (by norm_num) 112
+    rw [←pow_mul] at hf
+    have ht : (2:ℝ)^3 * 2^(2*112) ≤ 2^(2*200) := by
+      rw [←pow_add]
+      exact pow_le_pow_right₀ (by norm_num) (by decide)
+    rw [show (2:ℝ)^3=8 by norm_num] at ht
+    rw [div_mul_eq_mul_div, one_mul]
+    apply (le_div_iff₀ (by norm_num : (0:ℝ) < 8)).mpr
+    rw [mul_comm]
+    exact (mul_le_mul_of_nonneg_left (hpow.trans hf) (by norm_num : (0:ℝ) ≤ 8)).trans ht
+  have hpos : 0 ≤ brunLoss 200 := by unfold brunLoss; positivity
+  have h := (Real.exp_le_exp.mpr (show brunLoss 200 ≤ 1 by linarith)).trans Real.exp_one_lt_three.le
+  linarith only [mul_le_mul hsmall h (Real.exp_pos _).le (by norm_num : (0:ℝ) ≤ 1/8)]
+
+-- Here the sieve level depends on a fixed power of z even when the primorial greatly exceeds n.
+theorem sifted_pairs_brun (n z : ℕ) (hn : n % 6 = 4) (hz : 2 ≤ z) :
+    ((n+1:ℕ):ℝ)/2 * (∏ p ∈ Nat.primesLE z, (1 - ((forbidden n p).card : ℝ) / p)) -
+      (1+2*(FareyBrun.blockCount z : ℝ))*((z:ℝ)^1616)^2 ≤
+      ((siftedPairs (Nat.primesLE z) n).card : ℝ) := by
+  classical
+  have h := brun_four_residues z (n+1) 200 hz (forbidden n) (fun _ => Finset.sdiff_subset)
+    (forbidden_four n) (fun p hp => forbidden_fraction hn (Nat.mem_primesLE.mp hp).2)
+  let E := ∏ p ∈ Nat.primesLE z, (1 - ((forbidden n p).card : ℝ) / p)
+  have hE : 0 ≤ E := by
+    apply Finset.prod_nonneg
+    intro p hp
+    have hpos : (0:ℝ) < p := by exact_mod_cast (Nat.mem_primesLE.mp hp).2.pos
+    apply sub_nonneg.mpr
+    apply (div_le_one hpos).mpr
+    exact_mod_cast ((Finset.card_le_card (Finset.sdiff_subset : forbidden n p ⊆ Finset.range p)).trans_eq (Finset.card_range p))
+  have hsub : ((Finset.range (n+1)).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ forbidden n p)) ⊆
+      siftedPairs (Nat.primesLE z) n := by
+    intro a ha
+    obtain ⟨hr,hf⟩ := Finset.mem_filter.mp ha
+    have hn' := Finset.mem_range.mp hr
+    refine Finset.mem_filter.mpr ⟨hr, ?_⟩
+    intro p hp
+    apply avoids_of_allowed (by omega)
+    by_contra hbad
+    exact hf p hp (Finset.mem_sdiff.mpr ⟨Finset.mem_range.mpr (Nat.mod_lt _ (Nat.mem_primesLE.mp hp).2.pos),hbad⟩)
+  have hcard : ((((Finset.range (n+1)).filter (fun a => ∀ p ∈ Nat.primesLE z, a % p ∉ forbidden n p)).card) : ℝ) ≤
+      ((siftedPairs (Nat.primesLE z) n).card : ℝ) := by exact_mod_cast Finset.card_le_card hsub
+  have hbase := mul_le_mul_of_nonneg_left brun_constant (show 0 ≤ ((n+1 : ℕ):ℝ)*E by positivity)
+  change ((n+1 : ℕ):ℝ)*E*(1-brunLoss 200*Real.exp (brunLoss 200)) - _ ≤ _ at h
+  norm_num only [Nat.reduceAdd,Nat.reduceMul,Nat.cast_pow] at h
+  change ((n+1:ℕ):ℝ)/2*E - _ ≤ _
+  linarith only [hbase,h.trans hcard]
+
+
+private noncomputable def basicFactor (p : ℕ) : ℝ :=
+  if p ≤ 4 then 1/5 else ((p:ℝ)-4)/p
+
+private theorem euler_four_lower (z : ℕ) (hz : 4 ≤ z) (w : ℕ → ℝ)
+    (hw : ∀ p ∈ Nat.primesLE z, 5*w p ≤ 4 ∧ (p:ℝ)*w p ≤ 4) :
+    (1/32:ℝ)/(z:ℝ)^4 ≤ ∏ p ∈ Nat.primesLE z, (1-w p) := by
+  have hb (p : ℕ) : 0 ≤ basicFactor p ∧ basicFactor p ≤ 1 := by
+    unfold basicFactor
+    split
+    · norm_num
+    · rename_i h
+      have hp : (4:ℝ) < p := by exact_mod_cast Nat.lt_of_not_ge h
+      constructor
+      · exact div_nonneg (by linarith) (by linarith)
+      · apply (div_le_one (by linarith)).mpr; linarith
+  have hl (p : ℕ) (hp : p ∈ Nat.primesLE z) : basicFactor p ≤ 1-w p := by
+    have ⟨hsmall,hlarge⟩ := hw p hp
+    unfold basicFactor
+    split
+    · linarith
+    · have hpos : (0:ℝ) < p := by exact_mod_cast (Nat.mem_primesLE.mp hp).2.pos
+      apply (div_le_iff₀ hpos).mpr
+      linarith
+  let T := fun k : ℕ => (24/625:ℝ) / (((k:ℝ)+1)*((k:ℝ)+2)*((k:ℝ)+3)*((k:ℝ)+4))
+  have ht (k : ℕ) : ∏ p ∈ Finset.Icc 1 (k+4), basicFactor p = T k := by
+    induction k with
+    | zero => norm_num [T, basicFactor, Finset.prod_Icc_succ_top]
+    | succ k ih =>
+      rw [show k+1+4 = (k+4)+1 by omega, Finset.prod_Icc_succ_top (by omega), ih]
+      simp only [basicFactor, show ¬ k+4+1 ≤ 4 by omega, ↓reduceIte, T, Nat.cast_succ]
+      field_simp
+      ring
+  have hs : Nat.primesLE z ⊆ Finset.Icc 1 z := by
+    intro p hp
+    have h := Nat.mem_primesLE.mp hp
+    exact Finset.mem_Icc.mpr ⟨h.2.pos,h.1⟩
+  let k := z-4
+  have hk : k+4=z := Nat.sub_add_cancel hz
+  have hkr : (k:ℝ)+4=z := by exact_mod_cast hk
+  have hden : ((k:ℝ)+1)*((k:ℝ)+2)*((k:ℝ)+3)*((k:ℝ)+4) ≤ (z:ℝ)^4 := by
+    rw [←hkr,show ((k:ℝ)+4)^4 = ((k:ℝ)+4)*((k:ℝ)+4)*((k:ℝ)+4)*((k:ℝ)+4) by ring]
+    gcongr <;> linarith
+  calc
+    _ ≤ (24/625:ℝ)/(z:ℝ)^4 := div_le_div_of_nonneg_right (by norm_num) (by positivity)
+    _ ≤ T k := div_le_div_of_nonneg_left (by norm_num) (by positivity) hden
+    _ = ∏ p ∈ Finset.Icc 1 z, basicFactor p := by rw [←ht k,hk]
+    _ ≤ ∏ p ∈ Nat.primesLE z, basicFactor p :=
+      Finset.prod_le_prod_of_subset_of_le_one₀ hs (fun p _ => (hb p).1) (fun p _ _ => (hb p).2)
+    _ ≤ _ := Finset.prod_le_prod₀ (fun p _ => (hb p).1) hl
+
+-- The model retains a positive proportion on its predicted scale up to a power of n.
+theorem sifted_pairs_power_cutoff (n z : ℕ) (hn : n % 6 = 4) (hz : 4 ≤ z)
+    (hsize : z^4000 ≤ n+1) : n+1 ≤ 128 * z^4 * (siftedPairs (Nat.primesLE z) n).card := by
+  let w := fun p : ℕ => ((forbidden n p).card : ℝ)/p
+  have hz' : (4:ℝ) ≤ z := by exact_mod_cast hz
+  have hpos : (0:ℝ) < z := by linarith
+  have hw (p : ℕ) (hp : p ∈ Nat.primesLE z) : 5*w p ≤ 4 ∧ (p:ℝ)*w p ≤ 4 := by
+    have hpr := (Nat.mem_primesLE.mp hp).2
+    have hpp : (0:ℝ) < p := by exact_mod_cast hpr.pos
+    dsimp [w]
+    rw [←mul_div_assoc,div_le_iff₀ hpp,mul_div_cancel₀ _ hpp.ne']
+    exact ⟨by exact_mod_cast forbidden_fraction hn hpr,by exact_mod_cast forbidden_four n p⟩
+  have hcount : (FareyBrun.blockCount z : ℝ) ≤ 2*(z:ℝ)+2 := by
+    have hc := Nat.ceil_lt_add_one (by positivity : 0 ≤ Real.log (z:ℝ) / Real.log 2)
+    have hl := Real.log_le_sub_one_of_pos hpos
+    have hl2 : (1/2:ℝ) ≤ Real.log 2 := by
+      have h := Real.one_sub_inv_le_log_of_pos (by norm_num : (0:ℝ) < 2)
+      norm_num at h ⊢
+      linarith
+    have ht : Real.log (z:ℝ) / Real.log 2 ≤ 2*(z:ℝ) := by
+      apply (div_le_iff₀ (Real.log_pos (by norm_num))).mpr
+      nlinarith only [hl,mul_le_mul_of_nonneg_left hl2 hpos.le]
+    unfold FareyBrun.blockCount
+    push_cast
+    linarith
+  have hfac : 128 * (1+2*(FareyBrun.blockCount z : ℝ)) ≤ (z:ℝ)^6 := by
+    have h₁ : 128*(1+2*(FareyBrun.blockCount z : ℝ)) ≤ 1024*z := by linarith
+    have hpow := pow_le_pow_left₀ (by norm_num : (0:ℝ) ≤ 4) hz' 5
+    have ht : 1024 ≤ (z:ℝ)^5 := by norm_num at hpow; exact hpow
+    exact h₁.trans (by rw [pow_succ]; exact mul_le_mul_of_nonneg_right ht hpos.le)
+  have hbudget : 128*(z:ℝ)^4*((1+2*(FareyBrun.blockCount z : ℝ))*((z:ℝ)^1616)^2) ≤ (n+1:ℕ) := by
+    calc
+      _ = (128*(1+2*(FareyBrun.blockCount z : ℝ)))*(z:ℝ)^3236 := by ring
+      _ ≤ (z:ℝ)^6*(z:ℝ)^3236 := mul_le_mul_of_nonneg_right hfac (by positivity)
+      _ = (z:ℝ)^3242 := by rw [←pow_add]
+      _ ≤ (z:ℝ)^4000 := pow_le_pow_right₀ (by linarith) (by decide)
+      _ ≤ _ := by exact_mod_cast hsize
+  have he := mul_le_mul_of_nonneg_left (euler_four_lower z hz w hw) (show (0:ℝ) ≤ (n+1:ℕ)/2 by positivity)
+  have hl := sifted_pairs_brun n z hn (by omega)
+  change ((n+1:ℕ):ℝ)/2 * (∏ p ∈ Nat.primesLE z, (1-w p)) - _ ≤ _ at hl
+  have hboth := (sub_le_sub_right he _).trans hl
+  have hmul := mul_le_mul_of_nonneg_left hboth (show 0 ≤ 128*(z:ℝ)^4 by positivity)
+  have hclean : 128*(z:ℝ)^4*(((n+1:ℕ):ℝ)/2*((1/32:ℝ)/(z:ℝ)^4)) = 2*((n+1:ℕ):ℝ) := by
+    field_simp
+    ring
+  rw [mul_sub,hclean] at hmul
+  exact_mod_cast (show ((n+1:ℕ):ℝ) ≤ 128*(z:ℝ)^4*((siftedPairs (Nat.primesLE z) n).card : ℝ) by
+    linarith only [hmul,hbudget])
+
+-- Boundedness at the arithmetic roughness cutoff controls individual exceptional shifts.
+theorem chenMinorant_abs_le {N z y : ℕ} (hN : N < (z+1)^11) (p : ℕ) :
+    |chenMinorant N z y p| ≤ 5 := by
+  unfold chenMinorant
+  split
+  · rename_i hp
+    let m := p+2
+    have hlen : m.primeFactorsList.length ≤ 10 := by
+      by_contra! hlen
+      have hle : (z+1)^11 ≤ (z+1)^m.primeFactorsList.length :=
+        Nat.pow_le_pow_right (by omega) hlen
+      have hprod : (z+1)^m.primeFactorsList.length ≤ m.primeFactorsList.prod := by
+        apply List.pow_length_le_prod
+        intro q hq
+        exact hp.2.2.trans_le (Nat.minFac_le_of_dvd (Nat.prime_of_mem_primeFactorsList hq).two_le
+          (Nat.mem_primeFactorsList'.mp hq).2.1)
+      rw [Nat.prod_primeFactorsList (by dsimp [m]; omega)] at hprod
+      exact (Nat.not_lt_of_ge ((hle.trans hprod).trans hp.2.1)) hN
+    have hsmall : smallPrimeCount y m ≤ m.primeFactorsList.length :=
+      (Finset.card_le_card (Finset.filter_subset _ _)).trans (List.toFinset_card_le m.primeFactorsList)
+    have htr (l : List ℕ) : triplePenalty y l ≤ 2 := by
+      cases l with
+      | nil => simp [triplePenalty]
+      | cons a l =>
+        cases l with
+        | nil => simp [triplePenalty]
+        | cons b l =>
+          cases l with
+          | nil => simp [triplePenalty]
+          | cons c l =>
+            cases l with
+            | nil => by_cases h : y ≤ b <;> by_cases h' : y ≤ a <;> simp [triplePenalty, h, h']
+            | cons d l => simp [triplePenalty]
+    have hcap : ((smallPrimeCount y m + triplePenalty y m.primeFactorsList : ℕ):ℝ) ≤ 12 := by
+      exact_mod_cast (show smallPrimeCount y m + triplePenalty y m.primeFactorsList ≤ 12 by
+        have := htr m.primeFactorsList
+        omega)
+    change |1- ((smallPrimeCount y m + triplePenalty y m.primeFactorsList : ℕ):ℝ)/2| ≤ 5
+    rw [abs_le]
+    constructor <;> linarith [show 0 ≤ ((smallPrimeCount y m + triplePenalty y m.primeFactorsList : ℕ):ℝ) by positivity]
+  · norm_num
+
+theorem sieve_lag_excess_le {N z y U H : ℕ} (hN : N < (z+1)^11) (M : ℕ → ℝ) (L D : ℝ)
+    (hD : 0 ≤ D) (hL : 0 ≤ L) (hM : ∀ p ≤ U, |M p| ≤ L) (hH : H ≤ U) :
+    let u := fun p => chenMinorant N z y p - M p
+    let bad := (Finset.range (H+1)).filter fun d => D < lagSum U u d
+    (∑ d ∈ Finset.range (H+1), max 0 (lagSum U u d - D)) ≤
+      (bad.card : ℝ)*((U+1:ℕ):ℝ)*(5+L)^2 := by
+  classical
+  let u := fun p => chenMinorant N z y p - M p
+  have hu (p : ℕ) (hp : p ≤ U) : |u p| ≤ 5+L :=
+    (abs_sub _ _).trans (add_le_add (chenMinorant_abs_le hN p) (hM p hp))
+  have hcap (d : ℕ) (hd : d ∈ Finset.range (H+1)) :
+      lagSum U u d ≤ ((U+1:ℕ):ℝ)*(5+L)^2 := by
+    have hd' := Finset.mem_range.mp hd
+    have hsum : lagSum U u d ≤ ∑ _q ∈ Finset.range (U-d+1), (5+L)^2 := by
+      apply Finset.sum_le_sum
+      intro q hq
+      have h := Finset.mem_range.mp hq
+      calc
+        _ ≤ |u q * u (q+d)| := le_abs_self _
+        _ ≤ _ := by
+          rw [abs_mul, sq]
+          exact mul_le_mul (hu q (by omega)) (hu (q+d) (by omega)) (abs_nonneg _) (by linarith)
+    simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul] at hsum
+    exact hsum.trans (mul_le_mul_of_nonneg_right (by exact_mod_cast (show U-d+1 ≤ U+1 by omega)) (sq_nonneg _))
+  let R := Finset.range (H+1)
+  let S := R.filter fun d => D < lagSum U u d
+  have hsum : (∑ d ∈ R, max 0 (lagSum U u d - D)) ≤ ∑ _d ∈ S, ((U+1:ℕ):ℝ)*(5+L)^2 := by
+    rw [← Finset.sum_subset (Finset.filter_subset (fun d => D < lagSum U u d) R)]
+    · apply Finset.sum_le_sum
+      intro d hd
+      obtain ⟨hdr,h⟩ := Finset.mem_filter.mp hd
+      rw [max_eq_right (sub_nonneg.mpr h.le)]
+      linarith only [hcap d hdr,hD]
+    · intro d hd h
+      have hd' : lagSum U u d ≤ D := le_of_not_gt (fun he => h (Finset.mem_filter.mpr ⟨hd,he⟩))
+      exact max_eq_left (sub_nonpos.mpr hd')
+  simpa only [Finset.sum_const, nsmul_eq_mul, mul_assoc] using hsum
+
+
+private def survives (z a : ℕ) : Prop :=
+  ∀ p ∈ Nat.primesLE z, ¬p ∣ a ∧ ¬p ∣ a+2
+
+noncomputable def sieveModel (z : ℕ) (c : ℝ) (a : ℕ) : ℝ := by
+  classical
+  exact if survives z a then c else 0
+
+private theorem model_pairs (w : ℕ) (c : ℝ) (n : ℕ) :
+    pairWeight (sieveModel w c) n = c^2 * ((siftedPairs (Nat.primesLE w) n).card : ℝ) := by
+  classical
+  unfold pairWeight siftedPairs
+  rw [Finset.card_filter]
+  push_cast
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro p _
+  have he : (∀ r ∈ Nat.primesLE w, ¬r ∣ p ∧ ¬r ∣ p+2 ∧ ¬r ∣ n-p ∧ ¬r ∣ n-p+2) ↔
+      survives w p ∧ survives w (n-p) := by
+    constructor
+    · intro h
+      exact ⟨fun r hr => ⟨(h r hr).1,(h r hr).2.1⟩,fun r hr => (h r hr).2.2⟩
+    · rintro ⟨h,g⟩ r hr
+      exact ⟨(h r hr).1,(h r hr).2,g r hr⟩
+  by_cases h : survives w p <;> by_cases g : survives w (n-p) <;>
+    simp [sieveModel,he,h,g,sq]
+
+-- Only the count of excessive short correlations of the arithmetic error remains.
+theorem chen_window_via_sieve_lags (X H w N z y : ℕ) (c K D : ℝ)
+    (hw : 4 ≤ w) (hscale : w^4000 ≤ X+1) (hc : 0 ≤ c) (hK : 0 ≤ K) (hD : 0 ≤ D)
+    (hcut : N < (z+1)*y^3) (hz : 0 < z) (hN : N < (z+1)^11)
+    (hmain : K+(1+c)*((N/z:ℕ):ℝ) ≤ c^2*((X+1:ℕ):ℝ)/(128*(w:ℝ)^4))
+    (hthreshold : 2*((X+H+1:ℕ):ℝ)*(1+c)^2*D ≤ K^2) :
+    let U := X+H
+    let u := fun p => chenMinorant N z y p - sieveModel w c p
+    let bad := (Finset.range (H+1)).filter fun d => D < lagSum U u d
+    ((exceptions X H).card : ℝ)*K^2 ≤
+      4*((U+1:ℕ):ℝ)^2*(1+c)^2*(5+c)^2*bad.card := by
+  classical
+  let U := X+H
+  let M := sieveModel w c
+  let u := fun p => chenMinorant N z y p - M p
+  let V := ∑ p ∈ Finset.range (U+1), (chenIndicator p + M p)^2
+  let B := (Finset.range (H+1)).filter fun d => D < lagSum U u d
+  let T := ∑ d ∈ Finset.range (H+1), max 0 (lagSum U u d - D)
+  have hm (p : ℕ) : 0 ≤ M p ∧ M p ≤ c := by dsimp [M,sieveModel]; split <;> simp [hc]
+  have ha (p : ℕ) : 0 ≤ chenIndicator p ∧ chenIndicator p ≤ 1 := by
+    dsimp [chenIndicator]; split <;> norm_num
+  have hv : V ≤ ((U+1:ℕ):ℝ)*(1+c)^2 := by
+    have h := Finset.sum_le_sum (s := Finset.range (U+1)) (fun p _ =>
+      pow_le_pow_left₀ (add_nonneg (ha p).1 (hm p).1) (add_le_add (ha p).2 (hm p).2) 2)
+    simpa only [Finset.sum_const,Finset.card_range,nsmul_eq_mul] using h
+  have hmain' (n : ℕ) (hn : n ∈ Finset.Icc X U) (hn6 : n % 6 = 4) :
+      K+(1+c)*((N/z:ℕ):ℝ) ≤ pairWeight M n := by
+    have hnX := (Finset.mem_Icc.mp hn).1
+    have hh := sifted_pairs_power_cutoff n w hn6 hw (hscale.trans (by omega))
+    have hlow : ((X+1:ℕ):ℝ) ≤ 128*(w:ℝ)^4*((siftedPairs (Nat.primesLE w) n).card : ℝ) := by
+      exact_mod_cast ((Nat.add_le_add_right hnX 1).trans hh)
+    apply hmain.trans
+    rw [model_pairs]
+    have hwpos : (0:ℝ) < w := by exact_mod_cast (show 0 < w by omega)
+    apply (div_le_iff₀ (mul_pos (by norm_num : (0:ℝ) < 128) (pow_pos hwpos 4))).mpr
+    linarith only [mul_le_mul_of_nonneg_left hlow (sq_nonneg c)]
+  have he := chen_exceptions_le_lags X H N z y M c K D hcut hz hK (fun p _ => hm p) hmain'
+  change ((exceptions X H).card : ℝ)*(K^2-V*D) ≤ V*(2*T) at he
+  have hbad := sieve_lag_excess_le (H := H) (U := U) (y := y) hN M c D hD hc
+    (fun p _ => by simpa only [abs_of_nonneg (hm p).1] using (hm p).2) (Nat.le_add_left _ _)
+  change T ≤ (B.card : ℝ)*((U+1:ℕ):ℝ)*(5+c)^2 at hbad
+  have hT : 0 ≤ T := Finset.sum_nonneg (fun _ _ => le_max_left _ _)
+  have hv0 : 0 ≤ V := Finset.sum_nonneg fun _ _ => sq_nonneg _
+  have hlow : K^2 ≤ 2*(K^2-V*D) := by
+    change 2*((U+1:ℕ):ℝ)*(1+c)^2*D ≤ K^2 at hthreshold
+    linarith only [hthreshold,mul_le_mul_of_nonneg_right hv hD]
+  change ((exceptions X H).card : ℝ)*K^2 ≤ 4*((U+1:ℕ):ℝ)^2*(1+c)^2*(5+c)^2*B.card
+  calc
+    _ ≤ ((exceptions X H).card : ℝ)*(2*(K^2-V*D)) :=
+      mul_le_mul_of_nonneg_left hlow (Nat.cast_nonneg _)
+    _ ≤ 4*(V*T) := by linarith only [he]
+    _ ≤ 4*((((U+1:ℕ):ℝ)*(1+c)^2)*((B.card:ℝ)*((U+1:ℕ):ℝ)*(5+c)^2)) :=
+      mul_le_mul_of_nonneg_left (mul_le_mul hv hbad hT (by positivity)) (by norm_num)
+    _ = _ := by ring
 
 end Conjectures.Goldbach.ChenWindow
