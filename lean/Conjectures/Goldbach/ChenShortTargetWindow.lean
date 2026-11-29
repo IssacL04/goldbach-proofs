@@ -109,4 +109,138 @@ theorem of_square_scale
   apply le_of_mul_le_mul_right (a := (H : ℝ) ^ (η / 4)) _ (Real.rpow_pos_of_pos hpos _)
   rwa [mul_assoc, ← Real.rpow_add hpos, show η / 4 + η / 4 = η / 2 by ring]
 
+-- Each exceptional integer belongs to at most H + 1 of the sliding windows.
+theorem sliding_sum_le (X H : ℕ) (hH : H ≤ X) :
+    ∑ y ∈ Finset.Icc X (2 * X), (exceptions y H).card ≤
+      (H + 1) * (exceptions 0 (3 * X)).card := by
+  classical
+  let S := exceptions 0 (3 * X)
+  let A := Finset.Icc X (2 * X)
+  have hslice (y : ℕ) (hy : y ∈ A) :
+      exceptions y H = S.filter (fun n => y ≤ n ∧ n ≤ y + H) := by
+    have hy' := Finset.mem_Icc.mp hy
+    ext n
+    simp only [S, exceptions, Finset.mem_filter, Finset.mem_Icc, Nat.zero_le,
+      zero_add, true_and]
+    constructor
+    · rintro ⟨⟨h₁, h₂⟩, hbad⟩
+      exact ⟨⟨by omega, hbad⟩, h₁, h₂⟩
+    · rintro ⟨⟨_, hbad⟩, hp⟩
+      exact ⟨hp, hbad⟩
+  have hfiber (n : ℕ) :
+      (A.filter (fun y => y ≤ n ∧ n ≤ y + H)).card ≤ H + 1 := by
+    calc
+      _ ≤ (Finset.Icc (n - H) n).card := by
+        apply Finset.card_le_card
+        intro y hy
+        obtain ⟨_, h₁, h₂⟩ := Finset.mem_filter.mp hy
+        exact Finset.mem_Icc.mpr ⟨by omega, h₁⟩
+      _ ≤ _ := by rw [Nat.card_Icc]; omega
+  calc
+    _ = ∑ y ∈ A, ∑ n ∈ S, if y ≤ n ∧ n ≤ y + H then 1 else 0 := by
+      refine Finset.sum_congr rfl fun y hy => ?_
+      rw [hslice y hy, Finset.card_filter]
+    _ = ∑ n ∈ S, ∑ y ∈ A, if y ≤ n ∧ n ≤ y + H then 1 else 0 := Finset.sum_comm
+    _ ≤ ∑ _n ∈ S, (H + 1) := by
+      apply Finset.sum_le_sum
+      intro n _
+      simpa only [Finset.card_filter] using hfiber n
+    _ = _ := by simp [S, Nat.mul_comm]
+
+-- A cumulative estimate controls the number of bad starting points for each
+-- length, even when the starting points of the windows overlap.
+theorem exceptional_starts_le (X H : ℕ) (hH : 0 < H) (hHX : H ≤ X)
+    {η C : ℝ} (hη : 0 ≤ η) (hC : 0 ≤ C)
+    (hglobal : ((exceptions 0 (3 * X)).card : ℝ) ≤ C * (X : ℝ) ^ (1 - η)) :
+    (((Finset.Icc X (2 * X)).filter (fun y =>
+      (H : ℝ) ^ (1 - η / 2) ≤ ((exceptions y H).card : ℝ))).card : ℝ) ≤
+        2 * C * (X : ℝ) ^ (1 - η / 2) := by
+  classical
+  let A := Finset.Icc X (2 * X)
+  let u := (H : ℝ) ^ (1 - η / 2)
+  let D := A.filter (fun y => u ≤ ((exceptions y H).card : ℝ))
+  have hp : 0 < (H : ℝ) := by exact_mod_cast hH
+  have hone : (1 : ℝ) ≤ (H : ℝ) := by exact_mod_cast hH
+  have xp : 0 < (X : ℝ) := by exact_mod_cast hH.trans_le hHX
+  have htotal : (D.card : ℝ) * u ≤ (2 * (H : ℝ)) * (C * (X : ℝ) ^ (1 - η)) := calc
+    _ = ∑ _y ∈ D, u := by simp
+    _ ≤ ∑ y ∈ D, ((exceptions y H).card : ℝ) :=
+      Finset.sum_le_sum fun y hy => (Finset.mem_filter.mp hy).2
+    _ ≤ ∑ y ∈ A, ((exceptions y H).card : ℝ) :=
+      Finset.sum_le_sum_of_subset_of_nonneg (Finset.filter_subset _ _) (by intros; positivity)
+    _ ≤ ((H : ℝ) + 1) * ((exceptions 0 (3 * X)).card : ℝ) := by
+      exact_mod_cast sliding_sum_le X H hHX
+    _ ≤ _ := mul_le_mul (by linarith only [hone])
+      hglobal (by positivity) (by positivity)
+  have hpow := Real.rpow_le_rpow hp.le (show (H : ℝ) ≤ X by exact_mod_cast hHX)
+    (show 0 ≤ η / 2 by positivity)
+  have hd : (D.card : ℝ) ≤ 2 * C * (X : ℝ) ^ (1 - η) * (H : ℝ) ^ (η / 2) := by
+    dsimp [u] at htotal
+    rw [Real.rpow_sub hp, Real.rpow_one] at htotal
+    have hg := (div_le_iff₀ (Real.rpow_pos_of_pos hp (η / 2))).mp
+      (show (D.card : ℝ) * (H : ℝ) / (H : ℝ) ^ (η / 2) ≤ _ by
+        simpa only [mul_div_assoc] using htotal)
+    apply le_of_mul_le_mul_right (a := (H : ℝ)) _ hp
+    linarith only [hg]
+  calc
+    (D.card : ℝ) ≤ _ := hd
+    _ ≤ 2 * C * (X : ℝ) ^ (1 - η) * (X : ℝ) ^ (η / 2) :=
+      mul_le_mul_of_nonneg_left hpow (by positivity)
+    _ = _ := by rw [mul_assoc, ← Real.rpow_add xp, show 1 - η + η / 2 = 1 - η / 2 by ring]
+
+-- The weight can be chosen separately for each block. Its convolution
+-- vanishes on exceptions because both factors are supported on Chen primes.
+noncomputable def pairWeight (w : ℕ → ℝ) (n : ℕ) : ℝ :=
+  ∑ p ∈ Finset.range (n + 1), w p * w (n - p)
+
+theorem exceptions_le_deficit (Y B : ℕ) (w main : ℕ → ℝ)
+    (hsupp : ∀ p, ¬ chen p → w p = 0) :
+    ((exceptions Y B).card : ℝ) ≤
+      ∑ n ∈ (Finset.Icc Y (Y + B)).filter (fun n => Nat.mod n 6 = 4),
+        (max 0 (1 - pairWeight w n / main n)) ^ 2 := by
+  classical
+  have hz (n : ℕ) (hn : n ∈ exceptions Y B) : pairWeight w n = 0 := by
+    apply Finset.sum_eq_zero
+    intro p hp
+    have hpn := Finset.mem_range.mp hp
+    obtain ⟨_, _, hbad⟩ := Finset.mem_filter.mp hn
+    by_cases hc : chen p
+    · have hq : ¬ chen (n - p) := fun h => hbad ⟨p, n - p, hc, h, by omega⟩
+      rw [hsupp _ hq, mul_zero]
+    · rw [hsupp _ hc, zero_mul]
+  calc
+    _ = ∑ n ∈ exceptions Y B, (max 0 (1 - pairWeight w n / main n)) ^ 2 := by
+      symm
+      calc
+        _ = ∑ _n ∈ exceptions Y B, (1 : ℝ) := by
+          exact Finset.sum_congr rfl fun n hn => by simp [hz n hn]
+        _ = _ := by simp
+    _ ≤ _ := by
+      apply Finset.sum_le_sum_of_subset_of_nonneg
+      · intro n hn
+        obtain ⟨hi, hmod, _⟩ := Finset.mem_filter.mp hn
+        exact Finset.mem_filter.mpr ⟨hi, hmod⟩
+      · intros
+        positivity
+
+noncomputable def chenIndicator (p : ℕ) : ℝ := by
+  classical
+  exact if chen p then 1 else 0
+
+-- At this normalization the input is a lower-tail estimate for the actual
+-- representation count, with a single reference level throughout each block.
+theorem of_block_deficit {η C : ℝ} (hη : 0 < η) (hη₁ : η < 1) (hC : 0 ≤ C)
+    (κ : ℝ) (A : ℕ)
+    (T : ℕ) (hbound : ∀ Y B : ℕ, T ≤ Y → Y ≤ 2 * B ^ 2 → B ^ 2 ≤ 4 * Y →
+      let M := κ * (Y : ℝ) / (Real.log (Y + 2 : ℝ)) ^ A
+      ∑ n ∈ (Finset.Icc Y (Y + B)).filter (fun n => Nat.mod n 6 = 4),
+        (max 0 (1 - pairWeight chenIndicator n / M)) ^ 2 ≤ C * (B : ℝ) ^ (1 - η)) :
+    ∃ δ : ℝ, 0 < δ ∧ δ < 1 ∧ ∃ T₀ : ℕ, ∀ X : ℕ, T₀ ≤ X → ∀ H : ℕ,
+      X ≤ H ^ 2 → H ≤ X → ((exceptions X H).card : ℝ) ≤ (H : ℝ) ^ (1 - δ) := by
+  apply of_square_scale hη hη₁ hC T
+  intro Y B hT hY hB
+  exact (exceptions_le_deficit Y B chenIndicator
+    (fun _ => κ * (Y : ℝ) / (Real.log (Y + 2 : ℝ)) ^ A)
+    (fun p hp => by simp [chenIndicator, hp])).trans (hbound Y B hT hY hB)
+
 end Conjectures.Goldbach.ChenWindow
