@@ -6297,6 +6297,287 @@ theorem chen_joint_period_full_window (ε : ℝ) (hε : 0<ε) :
   change _*((bad.card:ℝ)*s^2) ≤ _
   linarith only [h,mul_le_mul_of_nonneg_left h₂ hc₀.le]
 
+-- The normalized second von Mangoldt function stays between zero and one.
+private noncomputable def secondMangoldt (m : ℕ) : ℝ :=
+  ArithmeticFunction.vonMangoldt m * Real.log m +
+    ∑ d ∈ m.divisors, ArithmeticFunction.vonMangoldt d * ArithmeticFunction.vonMangoldt (m/d)
+
+private theorem second_bounds {m : ℕ} (hm : 0 < m) :
+    0 ≤ secondMangoldt m ∧ secondMangoldt m ≤ (Real.log m)^2 := by
+  let L := ArithmeticFunction.vonMangoldt
+  have hp (d : ℕ) : 0 ≤ L d := ArithmeticFunction.vonMangoldt_nonneg
+  have hlog := Real.log_natCast_nonneg m
+  have hmD := Nat.mem_divisors_self m hm.ne'
+  have hs := Finset.add_sum_erase m.divisors (fun d => L d*L (m/d)) hmD
+  have ht := Finset.add_sum_erase m.divisors (fun d => L d*Real.log m) hmD
+  have hpoint (d : ℕ) (hd : d ∈ m.divisors.erase m) : L d*L (m/d) ≤ L d*Real.log m := by
+    have hdv := (Nat.mem_divisors.mp (Finset.mem_erase.mp hd).2).1
+    have hd₀ := Nat.pos_of_dvd_of_pos hdv hm
+    have hq := Nat.div_pos (Nat.le_of_dvd hm hdv) hd₀
+    exact mul_le_mul_of_nonneg_left (ArithmeticFunction.vonMangoldt_le_log.trans
+      (Real.log_le_log (by exact_mod_cast hq) (by exact_mod_cast Nat.div_le_self m d))) (hp d)
+  have hzero : L (m/m)=0 := by simp [L,Nat.div_self hm]
+  rw [hzero,mul_zero,zero_add] at hs
+  have htotal : (∑ d ∈ m.divisors, L d*Real.log m)=(Real.log m)^2 := by
+    rw [←Finset.sum_mul,ArithmeticFunction.vonMangoldt_sum,sq]
+  change 0 ≤ L m*Real.log m + ∑ d ∈ m.divisors, L d*L (m/d) ∧ _
+  refine ⟨add_nonneg (mul_nonneg (hp m) hlog) (Finset.sum_nonneg fun d _ => mul_nonneg (hp d) (hp _)),?_⟩
+  change L m*Real.log m + ∑ d ∈ m.divisors, L d*L (m/d) ≤ _
+  rw [←hs,←htotal,←ht]
+  exact add_le_add le_rfl (Finset.sum_le_sum hpoint)
+
+private theorem second_detects {m : ℕ} (hs : Squarefree m)
+    (hpos : 0 < secondMangoldt m) : m.primeFactorsList.length ≤ 2 := by
+  by_cases hpr : IsPrimePow m
+  · have hp := Nat.squarefree_and_prime_pow_iff_prime.mp ⟨hs,hpr⟩
+    simp [Nat.primeFactorsList_prime hp]
+  have he := ArithmeticFunction.vonMangoldt_eq_zero_iff.mpr hpr
+  simp only [secondMangoldt,he,zero_mul,zero_add] at hpos
+  obtain ⟨d,hd,hp⟩ := (Finset.sum_pos_iff_of_nonneg (fun d _ => mul_nonneg (ArithmeticFunction.vonMangoldt_nonneg (n:=d)) (ArithmeticFunction.vonMangoldt_nonneg (n:=m/d)))).mp hpos
+  have hdf := (Nat.mem_divisors.mp hd).1
+  have hd₀ := pos_of_mul_pos_left hp (ArithmeticFunction.vonMangoldt_nonneg (n:=m/d))
+  have hq₀ := pos_of_mul_pos_right hp (ArithmeticFunction.vonMangoldt_nonneg (n:=d))
+  have hdpr := Nat.squarefree_and_prime_pow_iff_prime.mp ⟨hs.squarefree_of_dvd hdf,ArithmeticFunction.vonMangoldt_pos_iff.mp hd₀⟩
+  have hqpr := Nat.squarefree_and_prime_pow_iff_prime.mp ⟨hs.squarefree_of_dvd (Nat.div_dvd_of_dvd hdf),ArithmeticFunction.vonMangoldt_pos_iff.mp hq₀⟩
+  have h := (Nat.perm_primeFactorsList_mul hdpr.ne_zero hqpr.ne_zero).length_eq
+  rw [Nat.mul_div_cancel' hdf,Nat.primeFactorsList_prime hdpr,Nat.primeFactorsList_prime hqpr] at h
+  exact (show m.primeFactorsList.length=2 from h).le
+
+-- The positive shifted weight has an exact divisor expansion; it needs no choice of a sieve cutoff.
+private noncomputable def logTwist (f : ArithmeticFunction ℝ) : ArithmeticFunction ℝ :=
+  ⟨fun n => f n*Real.log n,by simp⟩
+
+private theorem logTwist_mul (f g : ArithmeticFunction ℝ) :
+    logTwist (f*g) = logTwist f*g + f*logTwist g := by
+  ext n
+  change (∑ v ∈ n.divisorsAntidiagonal, f v.1*g v.2)*Real.log n =
+    (∑ v ∈ n.divisorsAntidiagonal, (f v.1*Real.log v.1)*g v.2) +
+      ∑ v ∈ n.divisorsAntidiagonal, f v.1*(g v.2*Real.log v.2)
+  rw [Finset.sum_mul,←Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro v hv
+  obtain ⟨he,hn⟩ := Nat.mem_divisorsAntidiagonal.mp hv
+  have h₀ : v.1*v.2≠0 := he ▸ hn
+  have hl : Real.log (n:ℝ) = Real.log v.1+Real.log v.2 := by
+    rw [←he,Nat.cast_mul,Real.log_mul (by exact_mod_cast left_ne_zero_of_mul h₀) (by exact_mod_cast right_ne_zero_of_mul h₀)]
+  rw [hl]
+  ring
+
+open scoped ArithmeticFunction.zeta ArithmeticFunction.Moebius in
+theorem second_mangoldt_divisors (m : ℕ) :
+    secondMangoldt m = ∑ d ∈ m.divisors, (ArithmeticFunction.moebius d:ℝ)*(Real.log ((m/d:ℕ):ℝ))^2 := by
+  let L := ArithmeticFunction.vonMangoldt
+  have hz : logTwist (ζ : ArithmeticFunction ℝ)=ArithmeticFunction.log := by
+    ext n
+    by_cases h : n=0
+    · subst n; simp
+    · change ((ζ n:ℕ):ℝ)*Real.log n=Real.log n
+      simp [ArithmeticFunction.zeta_apply_ne h]
+  have h := congrArg logTwist ArithmeticFunction.vonMangoldt_mul_zeta
+  rw [logTwist_mul,hz] at h
+  have he : (logTwist L+L*L)*(ζ : ArithmeticFunction ℝ)=logTwist ArithmeticFunction.log := by
+    rw [add_mul,mul_assoc,show L*(ζ : ArithmeticFunction ℝ)=ArithmeticFunction.log from ArithmeticFunction.vonMangoldt_mul_zeta]
+    exact h
+  have hμ := congrArg (fun v : ArithmeticFunction ℝ => v*(μ : ArithmeticFunction ℝ)) he
+  change (logTwist L+L*L)*(ζ : ArithmeticFunction ℝ)*(μ : ArithmeticFunction ℝ) = _ at hμ
+  rw [mul_assoc,ArithmeticFunction.coe_zeta_mul_coe_moebius,mul_one,mul_comm (logTwist ArithmeticFunction.log)] at hμ
+  have h₁ : secondMangoldt m = (logTwist L+L*L) m := by
+    change _ = L m*Real.log m + (L*L) m
+    rw [ArithmeticFunction.mul_apply,Nat.sum_divisorsAntidiagonal (fun i j => L i*L j)]
+    rfl
+  rw [h₁,hμ,ArithmeticFunction.mul_apply,Nat.sum_divisorsAntidiagonal (fun i j => ((μ : ArithmeticFunction ℝ) i) * logTwist ArithmeticFunction.log j)]
+  apply Finset.sum_congr rfl
+  intro d _
+  change _ * (Real.log ((m/d:ℕ):ℝ)*Real.log ((m/d:ℕ):ℝ)) = _
+  simp only [sq,ArithmeticFunction.intCoe_apply]
+
+private def squarefreeOrPrimeSquare (m : ℕ) : Prop := Squarefree m ∨ ∃ q : ℕ, q.Prime ∧ q*q=m
+
+private theorem short_shape {m : ℕ} (hm : 1 < m) (hl : m.primeFactorsList.length ≤ 2) :
+    m.Prime ∨ ∃ a b : ℕ, a.Prime ∧ b.Prime ∧ a*b=m := by
+  have he := Nat.prod_primeFactorsList (by omega : m ≠ 0)
+  cases h : m.primeFactorsList with
+  | nil => simp [h] at he; omega
+  | cons a l =>
+    have ha := Nat.prime_of_mem_primeFactorsList (show a∈m.primeFactorsList by simp [h])
+    cases l with
+    | nil =>
+      have eq : a=m := by simpa [h] using he
+      exact Or.inl (eq ▸ ha)
+    | cons b l =>
+      have hb := Nat.prime_of_mem_primeFactorsList (show b∈m.primeFactorsList by simp [h])
+      cases l with
+      | nil => exact Or.inr ⟨a,b,ha,hb,by simpa [h] using he⟩
+      | cons c s => simp [h] at hl
+
+private noncomputable def selbergChen (N p : ℕ) : ℝ := by
+  classical
+  exact if p+2 ≤ N ∧ squarefreeOrPrimeSquare (p+2) then
+    normalizedLambda p * (secondMangoldt (p+2) / (Real.log ((p+2:ℕ):ℝ))^2) else 0
+
+private theorem selbergChen_bounds (N p : ℕ) : 0 ≤ selbergChen N p ∧ selbergChen N p ≤ 1 := by
+  unfold selbergChen
+  split
+  · have hl := Real.log_pos (by exact_mod_cast (show 1 < p+2 by omega) : 1 < ((p+2:ℕ):ℝ))
+    have hb := second_bounds (m:=p+2) (by omega)
+    exact ⟨mul_nonneg (normalizedLambda_bounds p).1 (div_nonneg hb.1 (sq_nonneg _)),
+      (mul_le_of_le_one_right (normalizedLambda_bounds p).1 ((div_le_one (sq_pos_of_pos hl)).mpr hb.2)).trans (normalizedLambda_bounds p).2⟩
+  · norm_num
+
+private noncomputable def powerError (N p : ℕ) : ℝ := by
+  classical
+  exact if p ≤ N ∧ IsPrimePow p ∧ ¬p.Prime then 1 else 0
+
+private theorem selbergChen_support {N p : ℕ} (hp : ¬chen p) : selbergChen N p ≤ powerError N p := by
+  classical
+  have hf : 0 ≤ powerError N p := by unfold powerError; split <;> norm_num
+  by_cases h : p+2 ≤ N ∧ squarefreeOrPrimeSquare (p+2)
+  · by_cases hpr : p.Prime
+    · have hlen : ¬(p+2).primeFactorsList.length ≤ 2 := fun hh => hp ⟨hpr,hh⟩
+      obtain hs | ⟨q,hq,he⟩ := h.2
+      · have hle := le_of_not_gt (fun hh => hlen (second_detects hs hh))
+        have hzero := le_antisymm hle (second_bounds (m:=p+2) (by omega)).1
+        simpa only [selbergChen,ite_eq_left h,hzero,zero_div,mul_zero] using hf
+      · have hq' := (Nat.perm_primeFactorsList_mul hq.ne_zero hq.ne_zero).length_eq
+        rw [he,Nat.primeFactorsList_prime hq] at hq'
+        exact (hlen (show (p+2).primeFactorsList.length=2 from hq').le).elim
+    · by_cases hpw : IsPrimePow p
+      · have htrue : p ≤ N ∧ IsPrimePow p ∧ ¬p.Prime := ⟨by omega,hpw,hpr⟩
+        rw [powerError,ite_eq_left htrue]
+        exact (selbergChen_bounds _ _).2
+      · simpa only [selbergChen,ite_eq_left h,normalizedLambda,ArithmeticFunction.vonMangoldt_eq_zero_iff.mpr hpw,zero_div,zero_mul] using hf
+  · simpa only [selbergChen,ite_eq_right h] using hf
+
+-- On an actual Chen prime the second Mangoldt weight is positive even if its shift
+-- is a prime square or has a small prime factor.
+theorem chen_selberg_floor {N p : ℕ} (hp : chen p) (hN : p+2 ≤ N) :
+    (Real.log 2)^2 ≤ selbergChen N p*(Real.log ((p+2:ℕ):ℝ))^2 := by
+  let m := p+2
+  let L := ArithmeticFunction.vonMangoldt
+  have hm : 1 < m := by dsimp [m]; omega
+  have hshape := short_shape hm hp.2
+  have hboth : squarefreeOrPrimeSquare m ∧ (Real.log 2)^2 ≤ secondMangoldt m := by
+    rcases hshape with hpr | ⟨a,b,ha,hb,he⟩
+    · refine ⟨Or.inl hpr.squarefree,?_⟩
+      have hlog := pow_le_pow_left₀ (Real.log_nonneg (by norm_num : (1:ℝ) ≤ 2))
+        (Real.log_le_log (by norm_num : (0:ℝ) < 2) (by exact_mod_cast hpr.two_le : (2:ℝ) ≤ m)) 2
+      unfold secondMangoldt
+      rw [ArithmeticFunction.vonMangoldt_apply_prime hpr,←sq]
+      exact hlog.trans (le_add_of_nonneg_right (Finset.sum_nonneg fun _ _ => mul_nonneg ArithmeticFunction.vonMangoldt_nonneg ArithmeticFunction.vonMangoldt_nonneg))
+    · constructor
+      · by_cases h : a=b
+        · exact Or.inr ⟨a,ha,by simpa only [←h] using he⟩
+        · exact Or.inl (he ▸ (Nat.squarefree_mul ((Nat.coprime_primes ha hb).mpr h)).mpr ⟨ha.squarefree,hb.squarefree⟩)
+      · have hd : a∈m.divisors := Nat.mem_divisors.mpr ⟨he ▸ dvd_mul_right a b,by omega⟩
+        have hq : m/a=b := by rw [←he,Nat.mul_div_right _ ha.pos]
+        have hone := Finset.single_le_sum (f:=fun d => L d*L (m/d)) (fun _ _ =>
+          mul_nonneg ArithmeticFunction.vonMangoldt_nonneg ArithmeticFunction.vonMangoldt_nonneg) hd
+        rw [hq,show L a=Real.log a from ArithmeticFunction.vonMangoldt_apply_prime ha,
+          show L b=Real.log b from ArithmeticFunction.vonMangoldt_apply_prime hb] at hone
+        change _ ≤ L m*Real.log m + _
+        rw [sq]
+        exact ((mul_le_mul (Real.log_le_log (by norm_num : (0:ℝ) < 2) (by exact_mod_cast ha.two_le))
+          (Real.log_le_log (by norm_num : (0:ℝ) < 2) (by exact_mod_cast hb.two_le)) (Real.log_nonneg (by norm_num)) (Real.log_natCast_nonneg _)).trans hone).trans
+          (le_add_of_nonneg_left (mul_nonneg ArithmeticFunction.vonMangoldt_nonneg (Real.log_natCast_nonneg _)))
+  have h1 : normalizedLambda p=1 := by
+    simp [normalizedLambda,ArithmeticFunction.vonMangoldt_apply_prime hp.1,
+      (Real.log_pos (by exact_mod_cast hp.1.one_lt : 1 < (p:ℝ))).ne']
+  have hlog := Real.log_pos (by exact_mod_cast hm : 1 < (m:ℝ))
+  change (Real.log 2)^2 ≤ selbergChen N p*(Real.log (m:ℝ))^2
+  rw [selbergChen,ite_eq_left ⟨hN,hboth.1⟩,h1,one_mul]
+  change (Real.log 2)^2 ≤ secondMangoldt m/(Real.log (m:ℝ))^2*(Real.log (m:ℝ))^2
+  rw [div_mul_cancel₀ _ (sq_pos_of_pos hlog).ne']
+  exact hboth.2
+private theorem selberg_le_power_errors {N a b : ℕ} (hab : ¬(chen a ∧ chen b)) :
+    selbergChen N a*selbergChen N b ≤ powerError N a+powerError N b := by
+  have he (p : ℕ) : 0 ≤ powerError N p := by unfold powerError; split <;> norm_num
+  by_cases ha : chen a
+  · have hb : ¬chen b := fun h => hab ⟨ha,h⟩
+    exact ((mul_le_of_le_one_left (selbergChen_bounds N b).1 (selbergChen_bounds N a).2).trans
+      (selbergChen_support hb)).trans (le_add_of_nonneg_left (he a))
+  · exact ((mul_le_of_le_one_right (selbergChen_bounds N a).1 (selbergChen_bounds N b).2).trans
+      (selbergChen_support ha)).trans (le_add_of_nonneg_right (he b))
+
+-- An exceptional target has little convolution even when both prime weights are replaced
+-- by their nonnegative Selberg expressions. The bound applies separately at every target.
+theorem chen_exception_selberg_box {X H n : ℕ} (hn : n∈exceptions X H) (A B N t : ℕ)
+    (hA : A+B ≤ n) (ht : 0 < t) (hB : t^4 ≤ B) (hN : N ≤ 4*B^2) :
+    boxMix n A B (selbergChen N) (selbergChen N) ≤ (116*(B/t):ℕ) := by
+  classical
+  let I := Finset.range (B+1)
+  let F := selbergChen N
+  let E := powerError N
+  have hnrep := (Finset.mem_filter.mp hn).2.2
+  have hpoint (i : ℕ) (hi : i∈I) : F (A+i)*F (n-(A+i)) ≤ E (A+i)+E (n-(A+i)) := by
+    have hi' : i ≤ B := Nat.le_of_lt_succ (Finset.mem_range.mp hi)
+    exact selberg_le_power_errors (fun hh => hnrep ⟨_,_,hh.1,hh.2,by omega⟩)
+  have herr (a : ℕ) (f : ℕ → ℕ) (hf : ∀ i ∈ I, f i ∈ Finset.Icc a (a+B))
+      (hi : Set.InjOn f (I : Set ℕ)) : (∑ i ∈ I, E (f i)) ≤ (58*(B/t):ℕ) := by
+    have hsub := Finset.sum_le_sum_of_subset_of_nonneg (Finset.image_subset_iff.mpr hf)
+      (f:=powerError N) (fun p _ _ => by unfold powerError; split <;> norm_num)
+    have hP := composite_powers_in_box a B N t ht hB hN
+    have hpow : (∑ i ∈ I, powerError N (f i)) ≤ (58*(B/t):ℕ) := by
+      rw [←Finset.sum_image (f:=powerError N) hi]
+      refine hsub.trans ?_
+      simpa only [powerError,Finset.sum_boole] using (show (((Finset.Icc a (a+B)).filter (fun p => p ≤ N ∧ IsPrimePow p ∧ ¬p.Prime)).card:ℝ) ≤ (58*(B/t):ℕ) by exact_mod_cast hP)
+    exact hpow
+  have h₁ := herr A (fun i => A+i) (fun i hi => by
+    have := Finset.mem_range.mp hi; exact Finset.mem_Icc.mpr ⟨by omega,by omega⟩)
+    (fun _ _ _ _ h => Nat.add_left_cancel h)
+  have h₂ := herr (n-(A+B)) (fun i => n-(A+i)) (fun i hi => by
+    have := Finset.mem_range.mp hi; exact Finset.mem_Icc.mpr ⟨by omega,by omega⟩)
+    (by intro i hi j hj he; have := Finset.mem_range.mp hi; have := Finset.mem_range.mp hj; dsimp at he; omega)
+  have h := Finset.sum_le_sum hpoint
+  rw [Finset.sum_add_distrib] at h
+  change (∑ i ∈ I, F (A+i)*F (n-(A+i))) ≤ _
+  push_cast at h₁ h₂ ⊢
+  linarith only [h,h₁,h₂]
+
+theorem chen_selberg_window {X H n : ℕ} (hX : 1 ≤ X) (hH : X ≤ H^2) (hn : n∈exceptions X H) :
+    let t := Nat.nthRoot 4 H
+    ∀ A : ℕ, A+H ≤ n → boxMix n A H (selbergChen (2*X+2)) (selbergChen (2*X+2)) ≤ (116*(H/t):ℕ) := by
+  intro t A hA
+  have hHp : 1 ≤ H := by
+    by_contra! hh
+    have hz : H=0 := by omega
+    simp [hz] at hH
+    omega
+  have ht : 1 ≤ t := (Nat.le_nthRoot_iff (by decide : 4≠0)).mpr (by simpa using hHp)
+  have hB : t^4 ≤ H := Nat.pow_nthRoot_le (.inl (by decide))
+  exact chen_exception_selberg_box hn A H (2*X+2) t hA ht hB (by omega)
+-- On the entire summand range, both errors are confined to the proper prime powers up to n.
+theorem chen_selberg_full {X H n : ℕ} (hn : n∈exceptions X H) (N : ℕ) :
+    pairWeight (selbergChen N) n ≤ (2*n.sqrt*Nat.log 2 n : ℕ) := by
+  classical
+  let I := Finset.range (n+1)
+  let S := I.filter (fun a => a ≤ N ∧ IsPrimePow a ∧ ¬a.Prime)
+  let T := (Finset.Icc 1 n.sqrt) ×ˢ (Finset.Icc 1 (Nat.log 2 n))
+  have hsub : S ⊆ T.image (fun x => x.1^x.2) := by
+    intro a ha
+    obtain ⟨hI,_,hpow,hnot⟩ := Finset.mem_filter.mp ha
+    have han := Nat.le_of_lt_succ (Finset.mem_range.mp hI)
+    obtain ⟨p,k,hp,hk,he⟩ := (isPrimePow_nat_iff a).mp hpow
+    have hk₂ : 2 ≤ k := by
+      by_contra! h
+      have hone : k=1 := by omega
+      have hpa : p=a := by simpa only [hone,pow_one] using he
+      exact hnot (hpa ▸ hp)
+    have hpn := Nat.le_sqrt'.mpr (((Nat.pow_le_pow_right hp.pos hk₂).trans_eq he).trans han)
+    have hkn := Nat.le_log_of_pow_le (by decide : 1 < 2) (((Nat.pow_le_pow_left hp.two_le k).trans_eq he).trans han)
+    exact Finset.mem_image.mpr ⟨(p,k),Finset.mem_product.mpr ⟨Finset.mem_Icc.mpr ⟨hp.pos,hpn⟩,Finset.mem_Icc.mpr ⟨hk,hkn⟩⟩,he⟩
+  have hT : S.card ≤ n.sqrt*Nat.log 2 n := (Finset.card_le_card hsub).trans
+    (Finset.card_image_le.trans (by simp [T,Nat.card_Icc]))
+  have hsum : ∑ a ∈ I, powerError N a = (S.card:ℝ) := by simp [S,powerError]
+  have hr : ∑ a ∈ I, powerError N (n-a) = (S.card:ℝ) := by
+    exact (by simpa only [Nat.add_sub_cancel] using Finset.sum_range_reflect (powerError N) (n+1) : (∑ a ∈ I, powerError N (n-a))=∑ a ∈ I, powerError N a).trans hsum
+  have h := Finset.sum_le_sum (s:=I) (fun a ha =>
+    selberg_le_power_errors (N:=N) (a:=a) (b:=n-a) (fun hh => (Finset.mem_filter.mp hn).2.2 ⟨a,n-a,hh.1,hh.2,by have := Finset.mem_range.mp ha; omega⟩))
+  rw [Finset.sum_add_distrib,hsum,hr] at h
+  have hc : (S.card:ℝ) ≤ (n.sqrt:ℝ)*(Nat.log 2 n:ℝ) := by exact_mod_cast hT
+  change (∑ a ∈ I, selbergChen N a*selbergChen N (n-a)) ≤ _
+  push_cast
+  linarith only [h,hc]
+
 end
 
 end Conjectures.Goldbach.ChenWindow
