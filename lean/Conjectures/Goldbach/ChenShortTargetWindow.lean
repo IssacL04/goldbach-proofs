@@ -12489,6 +12489,126 @@ theorem chen_mixed_exception_upper (X H n d U N z y t : ℕ) (hn : n∈exception
   rw [←mul_sum]
   exact mul_le_mul_of_nonneg_left hs (Real.log_natCast_nonneg U)
 
+-- Natural sieve cutoffs give a power saving for the exceptional-target leakage.
+private theorem mixed_cutoffs : ∀ᶠ A : ℕ in atTop, ∃ z y : ℕ, ∀ H : ℕ, H≤A →
+    let U := A+H+2
+    0<z ∧ z^4≤U ∧ U<(z+1)^11 ∧ U<(z+1)*y^3 ∧
+      Real.log U*(5*((58*(U/z):ℕ):ℝ)+((U/z:ℕ):ℝ)) ≤ (A:ℝ)^(1-1/130:ℝ) := by
+  obtain ⟨T,hT⟩ := eventually_atTop.mp joint_scale_constants
+  filter_upwards [scale_all_starts T,eventually_ge_atTop (4:ℕ)] with A hA hA4
+  obtain ⟨j,hTj,hk2,hlo,hhi⟩ := hA
+  let k := 2^j
+  let z := k^128
+  let y := k^347
+  have hk2' : 2≤k := hk2
+  have hkpos : 0<k := by omega
+  have hkr : (0:ℝ)<k := by exact_mod_cast hkpos
+  have hz : 0<z := pow_pos hkpos _
+  have hap : (0:ℝ)<A := by exact_mod_cast (show 0<A by omega)
+  obtain ⟨_,hlog,_⟩ := hT k hTj
+  have hmono {a b : ℕ} (h : a≤b) : k^a≤k^b := Nat.pow_le_pow_right hkpos h
+  refine ⟨z,y,?_⟩
+  intro H hHA U
+  have hu : U≤3*A := by dsimp only [U]; omega
+  have hku : U≤k^1042 := calc
+    _ ≤ 3*A := hu
+    _ ≤ k^2*k^1040 := Nat.mul_le_mul (show 3≤k^2 from (by norm_num : 3≤2^2).trans (Nat.pow_le_pow_left hk2' 2)) hhi
+    _ = _ := (pow_add k 2 1040).symm
+  have hz4 : z^4≤U := by
+    dsimp only [z]; rw [←pow_mul]; exact ((hmono (by decide : 128*4≤1024)).trans hlo).trans (by dsimp [U]; omega)
+  have hstrict : k^1042<k^1043 := Nat.pow_lt_pow_right hk2' (by decide)
+  have huc : U < (z+1)^11 := calc
+    _ < k^1043 := hku.trans_lt hstrict
+    _ ≤ k^(128*11) := hmono (by decide : 1043≤128*11)
+    _ = z^11 := pow_mul k 128 11
+    _ ≤ _ := Nat.pow_le_pow_left (Nat.le_succ _) _
+  have hwy : U < (z+1)*y^3 := calc
+    _ < k^1043 := hku.trans_lt hstrict
+    _ ≤ k^(128+347*3) := hmono (by decide : 1043≤128+347*3)
+    _ = z*y^3 := by rw [pow_add, pow_mul k 347 3]
+    _ ≤ _ := Nat.mul_le_mul_right _ (Nat.le_succ _)
+  refine ⟨hz,hz4,huc,hwy,?_⟩
+  have hlu := Real.log_le_log (by dsimp only [U]; positivity : (0:ℝ)<U)
+    (show (U:ℝ)≤(k:ℝ)^1042 by exact_mod_cast hku)
+  rw [Real.log_pow] at hlu
+  change Real.log (U:ℝ)≤1042*Real.log (k:ℝ) at hlu
+  have hl : Real.log (U:ℝ)≤k := by linarith only [hlu,hlog,Real.log_natCast_nonneg k]
+  have h9 : 873*k^9≤z := calc
+    _ ≤ k^119*k^9 := Nat.mul_le_mul_right _ ((by decide : 873≤2^10).trans
+      ((Nat.pow_le_pow_left hk2' 10).trans (hmono (by decide))))
+    _ = _ := (pow_add k 119 9).symm
+  let B := U/z
+  have hq : B*z≤3*A := (Nat.div_mul_le_self U z).trans hu
+  have hb : 291*B*k^9≤A := by
+    have ht := (Nat.mul_le_mul_left B h9).trans hq
+    nlinarith only [ht]
+  have hpow := Real.rpow_le_rpow hap.le (by exact_mod_cast hhi : (A:ℝ)≤(k:ℝ)^1040) (by norm_num : (0:ℝ)≤1/130)
+  rw [←Real.rpow_natCast,←Real.rpow_mul hkr.le] at hpow
+  change (A:ℝ)^(1/130:ℝ)≤(k:ℝ)^((1040:ℝ)*(1/130)) at hpow
+  norm_num at hpow
+  rw [Real.rpow_sub hap,Real.rpow_one,le_div_iff₀ (Real.rpow_pos_of_pos hap _)]
+  change Real.log (U:ℝ)*(5*(((58*B:ℕ):ℝ))+(B:ℝ))*_≤A
+  push_cast
+  calc _ ≤ (k:ℝ)*(5*(58*(B:ℝ))+B)*(k:ℝ)^8 := by gcongr
+       _ = 291*(B:ℝ)*(k:ℝ)^9 := by ring
+       _ ≤ _ := by exact_mod_cast hb
+
+theorem chen_retained_exception_count : ∀ᶠ A : ℕ in atTop, ∃ b P z y : ℕ,
+    (2:ℝ)^b≤(A:ℝ)^(1/32:ℝ) ∧ (A:ℝ)^(7/10:ℝ)≤P ∧ (P:ℝ)≤(A:ℝ)^(91/128:ℝ) ∧
+    ∀ H : ℕ, A≤H^2 → H≤A →
+    let U := A+H+2
+    let keep := (jointGrid (U^2)).filter (fun r => ¬(2^b≤r.den ∧ r.den≤P))
+    let R (i : Fin H) := (∑ m ∈ roughChenPrimes (A/2),
+      jointProjection keep (U^2) (clippedLambda U) (clippedShift U U z y) (A+i-m)).re
+    ((exceptions A H).card:ℝ) ≤ 1+(H:ℝ)^(1-1/65:ℝ) +
+      (((univ : Finset (Fin H)).filter (fun i => (A+i.val)%6=4 ∧ R i≤2*(A:ℝ)^(1-1/130:ℝ))).card:ℝ) := by
+  classical
+  filter_upwards [chen_mixed_window_frequency_tails,mixed_cutoffs,eventually_ge_atTop (4:ℕ)] with A hfreq hcut hA
+  obtain ⟨b,P,hb,hP,hP',hmain⟩ := hfreq
+  obtain ⟨z,y,hzy⟩ := hcut
+  refine ⟨b,P,z,y,hb,hP,hP',?_⟩
+  intro H hH hHA U keep R
+  obtain ⟨hz,hz4,hzc,hw,hnum⟩ := hzy H hHA
+  let L := (A:ℝ)^(1-1/130:ℝ)
+  let E := (univ : Finset (Fin H)).filter fun i => A+i.val∈exceptions A H
+  let S := (univ : Finset (Fin H)).filter fun i => (A+i.val)%6=4 ∧ R i≤2*L
+  let F (i : Fin H) := ∑ m ∈ roughChenPrimes (A/2), let p := A+i-m
+    (ArithmeticFunction.vonMangoldt p:ℂ)*(shiftedChenWeight U z y p:ℂ) -
+      jointProjection keep (U^2) (clippedLambda U) (clippedShift U U z y) p
+  let B := univ.filter (fun i : Fin H => L < ‖F i‖)
+  have he : (B.card:ℝ)≤(H:ℝ)^(1-1/65:ℝ) := hmain H U z y hH hHA le_rfl hzc
+  have hsum : E⊆B∪S := by
+    intro i hi
+    have hn := (mem_filter.mp hi).2
+    have hmod : (A+i.val)%6=4 := (mem_filter.mp hn).2.1
+    by_cases hg : R i≤2*L
+    · exact mem_union_right _ (mem_filter.mpr ⟨mem_univ _,hmod,hg⟩)
+    have hm := chen_mixed_exception_upper A H (A+i) (A/2) U U z y z hn (by omega)
+      (by dsimp only [U]; have := i.isLt; omega) hz hz hz4 (by dsimp only [U]; nlinarith) hzc hw
+    have hre : (F i).re =
+        (∑ m ∈ roughChenPrimes (A/2), ArithmeticFunction.vonMangoldt (A+i-m)*shiftedChenWeight U z y (A+i-m))-R i := by
+      simp only [F,R,sum_sub_distrib,Complex.sub_re,Complex.re_sum,←Complex.ofReal_mul,Complex.ofReal_re]
+    apply mem_union_left _ (mem_filter.mpr ⟨mem_univ _,?_⟩)
+    have hnorm := (neg_le_neg (Complex.abs_re_le_norm (F i))).trans (neg_abs_le (F i).re)
+    rw [hre] at hnorm
+    have hmass := hm.trans hnum
+    change _≤L at hmass
+    dsimp only at hmass
+    linarith only [hmass,hnorm,hg]
+  have hES : (E.card:ℝ)≤(B.card:ℝ)+S.card := by exact_mod_cast (card_le_card hsum).trans (card_union_le _ _)
+  have hcover : exceptions A H ⊆ insert (A+H) (E.image (fun i => A+i.val)) := by
+    intro n hn
+    obtain ⟨hl,hu⟩ := mem_Icc.mp (mem_filter.mp hn).1
+    by_cases h : n=A+H
+    · exact mem_insert.mpr (Or.inl h)
+    let i : Fin H := ⟨n-A,by omega⟩
+    have hi : A+i.val=n := by dsimp only [i]; omega
+    exact mem_insert.mpr (Or.inr (mem_image.mpr ⟨i,mem_filter.mpr ⟨mem_univ _,hi ▸ hn⟩,hi⟩))
+  have hc : (exceptions A H).card≤E.card+1 := (card_le_card hcover).trans
+    ((card_insert_le _ _).trans (Nat.add_le_add_right card_image_le 1))
+  change ((exceptions A H).card:ℝ)≤1+_+S.card
+  linarith only [show ((exceptions A H).card:ℝ)≤(E.card:ℝ)+1 by exact_mod_cast hc,hES,he]
+
 end
 
 end
