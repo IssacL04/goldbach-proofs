@@ -749,4 +749,177 @@ theorem exception_forces_factor_loss {Y B n z : ℕ} (hn : n ∈ exceptions Y B)
     rw [← Nat.mul_add]
     exact Nat.mul_le_mul_left _ hh)
 
+-- Doubled weights for switched triples, with prime factors in increasing order.
+private def triplePenalty (y : ℕ) : List ℕ → ℕ
+  | [a, b, _c] => if y ≤ b then (if y ≤ a then 2 else 1) else 0
+  | _ => 0
+
+private def smallPrimeCount (y m : ℕ) : ℕ :=
+  (m.primeFactors.filter (fun q => q < y)).card
+
+private theorem two_penalties {m N z y : ℕ} (hm : 0 < m) (hN : m ≤ N)
+    (hrough : z < m.minFac) (hcut : N < (z + 1) * y ^ 3)
+    (hl : 2 < m.primeFactorsList.length) (hsq : m ∉ largeSquares N z) :
+    2 ≤ smallPrimeCount y m + triplePenalty y m.primeFactorsList := by
+  obtain ⟨a,b,c,r, he⟩ : ∃ a b c r, m.primeFactorsList = a :: b :: c :: r := by
+    cases h : m.primeFactorsList with
+    | nil => simp [h] at hl
+    | cons a s =>
+      cases s with
+      | nil => simp [h] at hl
+      | cons b t =>
+        cases t with
+        | nil => simp [h] at hl
+        | cons c r => exact ⟨a,b,c,r,rfl⟩
+  have hprod := Nat.prod_primeFactorsList hm.ne'
+  rw [he] at hprod
+  have hsort := (Nat.primeFactorsList_sorted m).pairwise
+  rw [he] at hsort
+  have hab : a ≤ b := (List.pairwise_cons.mp hsort).1 _ (by simp)
+  have has : a ∈ m.primeFactorsList := by simp [he]
+  have hbs : b ∈ m.primeFactorsList := by simp [he]
+  have ha := Nat.mem_primeFactorsList'.mp has
+  have haz : z < a := hrough.trans_le (Nat.minFac_le_of_dvd ha.1.two_le ha.2.1)
+  have haN := (Nat.le_of_dvd hm ha.2.1).trans hN
+  have hmem (q : ℕ) (hq : q ∈ m.primeFactorsList) (hsmall : q < y) :
+      q ∈ m.primeFactors.filter (fun d => d < y) :=
+    Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr hq, hsmall⟩
+  rw [he]
+  by_cases hb : b < y
+  · have hne : a ≠ b := by
+      rintro rfl
+      apply hsq
+      apply Finset.mem_filter.mpr
+      refine ⟨Finset.mem_Icc.mpr ⟨hm, hN⟩, a, Finset.mem_Icc.mpr ⟨haz, haN⟩, ?_⟩
+      rw [← hprod]
+      exact ⟨(c :: r).prod, by simp [pow_two, Nat.mul_assoc]⟩
+    have sub : ({a,b} : Finset ℕ) ⊆ m.primeFactors.filter (fun d => d < y) := by
+      intro q hq
+      rcases Finset.mem_insert.mp hq with e | e
+      · exact e ▸ hmem a has (hab.trans_lt hb)
+      · exact (Finset.mem_singleton.mp e) ▸ hmem b hbs hb
+    have hc := Finset.card_le_card sub
+    rw [Finset.card_pair hne] at hc
+    exact hc.trans (Nat.le_add_right _ _)
+  · have hyb : y ≤ b := by omega
+    cases r with
+    | nil =>
+      by_cases hya : y ≤ a
+      · simp [triplePenalty, hyb, hya]
+      · have hpos := Finset.card_pos.mpr ⟨a, hmem a has (by omega)⟩
+        simp only [triplePenalty, hyb, hya, ↓reduceIte]
+        change 0 < (m.primeFactors.filter (fun q => q < y)).card at hpos
+        unfold smallPrimeCount
+        omega
+    | cons d tail =>
+      have hrest := (List.pairwise_cons.mp hsort).2
+      have hyc := hyb.trans ((List.pairwise_cons.mp hrest).1 c (by simp))
+      have hyd := hyb.trans ((List.pairwise_cons.mp hrest).1 d (by simp))
+      have ht : 1 ≤ tail.prod := List.one_le_prod (fun q hq =>
+        (Nat.prime_of_mem_primeFactorsList
+          (show q ∈ m.primeFactorsList by rw [he]; simp [hq])).pos)
+      have hlo : (z + 1) * y^3 ≤ (a :: b :: c :: d :: tail).prod := by
+        simp only [List.prod_cons]
+        calc
+          _ = (z + 1) * (y * (y * (y * 1))) := by ring
+          _ ≤ _ := Nat.mul_le_mul haz (Nat.mul_le_mul hyb
+            (Nat.mul_le_mul hyc (Nat.mul_le_mul hyd ht)))
+      omega
+
+-- Divisor-counting minorant following the splitting in Grimmelt and Teräväinen, (3.11).
+noncomputable def chenMinorant (N z y p : ℕ) : ℝ :=
+  if p.Prime ∧ p + 2 ≤ N ∧ z < (p + 2).minFac then
+    1 - ((smallPrimeCount y (p + 2) + triplePenalty y (p + 2).primeFactorsList : ℕ) : ℝ) / 2
+  else 0
+
+noncomputable def squareError (N z p : ℕ) : ℝ :=
+  if p + 2 ∈ largeSquares N z then 1 else 0
+
+theorem chenMinorant_le (N z y p : ℕ) (hcut : N < (z + 1) * y ^ 3) :
+    chenMinorant N z y p ≤ chenIndicator p + squareError N z p := by
+  classical
+  have ha : 0 ≤ chenIndicator p := by unfold chenIndicator; split <;> norm_num
+  have he : 0 ≤ squareError N z p := by unfold squareError; split <;> norm_num
+  unfold chenMinorant
+  split
+  · rename_i hp
+    have hle : 1 - ((smallPrimeCount y (p+2) + triplePenalty y (p+2).primeFactorsList : ℕ) : ℝ) / 2 ≤ 1 :=
+      sub_le_self _ (by positivity)
+    by_cases hc : chen p
+    · simpa [chenIndicator, hc] using hle.trans (show 1 ≤ 1 + squareError N z p by linarith)
+    by_cases hsq : p + 2 ∈ largeSquares N z
+    · simpa [squareError, hsq] using hle.trans (show 1 ≤ chenIndicator p + 1 by linarith)
+    · have hl : 2 < (p + 2).primeFactorsList.length := by
+        by_contra! hle'
+        exact hc ⟨hp.1, hle'⟩
+      have hb := two_penalties (by omega : 0 < p + 2) hp.2.1 hp.2.2 hcut hl hsq
+      have hb' : (2 : ℝ) ≤ ((smallPrimeCount y (p+2) + triplePenalty y (p+2).primeFactorsList : ℕ) : ℝ) := by
+        exact_mod_cast hb
+      linarith
+  · linarith
+
+-- The support of the square error has the same bound on either side of a sum.
+private theorem squareError_sum {N z n : ℕ} (φ : ℕ → ℕ)
+    (hi : Set.InjOn φ (Finset.range (n + 1) : Set ℕ)) :
+    ∑ p ∈ Finset.range (n + 1), squareError N z (φ p) ≤ ((largeSquares N z).card : ℝ) := by
+  classical
+  let A := (Finset.range (n + 1)).filter (fun p => φ p + 2 ∈ largeSquares N z)
+  have hcard : A.card ≤ (largeSquares N z).card := by
+    apply Finset.card_le_card_of_injOn (fun p => φ p + 2)
+    · exact fun _ hp => (Finset.mem_filter.mp hp).2
+    · intro a ha b hb he
+      exact hi (Finset.mem_filter.mp ha).1 (Finset.mem_filter.mp hb).1 (Nat.add_right_cancel he)
+  calc
+    _ = (A.card : ℝ) := by simp [squareError, A]
+    _ ≤ _ := by exact_mod_cast hcard
+
+noncomputable def mixedWeight (u v : ℕ → ℝ) (n : ℕ) : ℝ :=
+  ∑ p ∈ Finset.range (n + 1), u p * v (n - p)
+
+-- Compare with a nonnegative model using the signed minorant one factor at a time.
+theorem chen_model_comparison {N z y : ℕ} (hcut : N < (z + 1) * y ^ 3) (hz : 0 < z)
+    (n : ℕ) (M : ℕ → ℝ) (L : ℝ) (hM : ∀ p ≤ n, 0 ≤ M p ∧ M p ≤ L) :
+    let e := fun p => chenMinorant N z y p - M p
+    pairWeight M n + mixedWeight e chenIndicator n + mixedWeight M e n ≤
+      pairWeight chenIndicator n + (1 + L) * ((N / z : ℕ) : ℝ) := by
+  classical
+  let A := chenIndicator
+  let S := chenMinorant N z y
+  let E := squareError N z
+  let P := Finset.range (n + 1)
+  have hA (p : ℕ) : 0 ≤ A p ∧ A p ≤ 1 := by
+    dsimp [A, chenIndicator]
+    split <;> norm_num
+  have hE (p : ℕ) : 0 ≤ E p := by
+    dsimp [E, squareError]
+    split <;> norm_num
+  have hL : 0 ≤ L := (hM 0 n.zero_le).1.trans (hM 0 n.zero_le).2
+  have hpwise (p : ℕ) (hp : p ∈ P) :
+      M p * M (n-p) + (S p - M p) * A (n-p) + M p * (S (n-p) - M (n-p)) ≤
+        A p * A (n-p) + E p + L * E (n-p) := by
+    have hp' : p ≤ n := by simpa [P, Nat.lt_succ_iff] using hp
+    have hs (k : ℕ) : S k ≤ A k + E k := chenMinorant_le N z y k hcut
+    have h₁ := mul_le_mul_of_nonneg_right (hs p) (hA (n-p)).1
+    have h₂ := mul_le_mul_of_nonneg_left (hs (n-p)) (hM p hp').1
+    have h₃ := mul_le_mul_of_nonneg_left (hA (n-p)).2 (hE p)
+    have h₄ := mul_le_mul_of_nonneg_right (hM p hp').2 (hE (n-p))
+    linarith only [h₁, h₂, h₃, h₄]
+  have hf : ∑ p ∈ P, E p ≤ ((largeSquares N z).card : ℝ) :=
+    squareError_sum (fun p => p) (fun _ _ _ _ h => h)
+  have hr : ∑ p ∈ P, E (n-p) ≤ ((largeSquares N z).card : ℝ) := by
+    apply squareError_sum
+    intro a ha b hb he
+    have ha' := Finset.mem_range.mp ha
+    have hb' := Finset.mem_range.mp hb
+    change n - a = n - b at he
+    omega
+  have hsize : ((largeSquares N z).card : ℝ) ≤ ((N / z : ℕ) : ℝ) := by
+    exact_mod_cast largeSquares_card N z hz
+  have hsums := Finset.sum_le_sum hpwise
+  simp only [Finset.sum_add_distrib, ← Finset.mul_sum] at hsums
+  change (∑ p ∈ P, M p * M (n-p)) + (∑ p ∈ P, (S p - M p) * A (n-p)) +
+    (∑ p ∈ P, M p * (S (n-p) - M (n-p))) ≤
+    (∑ p ∈ P, A p * A (n-p)) + (1 + L) * ((N / z : ℕ) : ℝ)
+  linarith only [hsums, hf.trans hsize, mul_le_mul_of_nonneg_left (hr.trans hsize) hL]
+
 end Conjectures.Goldbach.ChenWindow
