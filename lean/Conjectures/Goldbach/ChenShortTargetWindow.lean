@@ -1881,10 +1881,19 @@ theorem sifted_pairs_power_cutoff (n z : ℕ) (hn : n % 6 = 4) (hz : 4 ≤ z)
   exact_mod_cast (show ((n+1:ℕ):ℝ) ≤ 128*(z:ℝ)^4*((siftedPairs (Nat.primesLE z) n).card : ℝ) by
     linarith only [hmul,hbudget])
 
+private noncomputable def shiftedChenWeight (N z y p : ℕ) : ℝ :=
+  if p+2 ≤ N ∧ z < (p+2).minFac then
+    1 - ((smallPrimeCount y (p+2) + triplePenalty y (p+2).primeFactorsList : ℕ):ℝ)/2
+  else 0
+
+private theorem chenMinorant_split (N z y p : ℕ) :
+    chenMinorant N z y p = (if p.Prime then 1 else 0)*shiftedChenWeight N z y p := by
+  by_cases h : p.Prime <;> simp [chenMinorant,shiftedChenWeight,h]
+
 -- Boundedness at the arithmetic roughness cutoff controls individual exceptional shifts.
-theorem chenMinorant_abs_le {N z y : ℕ} (hN : N < (z+1)^11) (p : ℕ) :
-    |chenMinorant N z y p| ≤ 5 := by
-  unfold chenMinorant
+private theorem shiftedChenWeight_abs_le {N z y : ℕ} (hN : N < (z+1)^11) (p : ℕ) :
+    |shiftedChenWeight N z y p| ≤ 5 := by
+  unfold shiftedChenWeight
   split
   · rename_i hp
     let m := p+2
@@ -1895,10 +1904,10 @@ theorem chenMinorant_abs_le {N z y : ℕ} (hN : N < (z+1)^11) (p : ℕ) :
       have hprod : (z+1)^m.primeFactorsList.length ≤ m.primeFactorsList.prod := by
         apply List.pow_length_le_prod
         intro q hq
-        exact hp.2.2.trans_le (Nat.minFac_le_of_dvd (Nat.prime_of_mem_primeFactorsList hq).two_le
+        exact hp.2.trans_le (Nat.minFac_le_of_dvd (Nat.prime_of_mem_primeFactorsList hq).two_le
           (Nat.mem_primeFactorsList'.mp hq).2.1)
       rw [Nat.prod_primeFactorsList (by dsimp [m]; omega)] at hprod
-      exact (Nat.not_lt_of_ge ((hle.trans hprod).trans hp.2.1)) hN
+      exact (Nat.not_lt_of_ge ((hle.trans hprod).trans hp.1)) hN
     have hsmall : smallPrimeCount y m ≤ m.primeFactorsList.length :=
       (Finset.card_le_card (Finset.filter_subset _ _)).trans (List.toFinset_card_le m.primeFactorsList)
     have htr (l : List ℕ) : triplePenalty y l ≤ 2 := by
@@ -1922,6 +1931,13 @@ theorem chenMinorant_abs_le {N z y : ℕ} (hN : N < (z+1)^11) (p : ℕ) :
     rw [abs_le]
     constructor <;> linarith [show 0 ≤ ((smallPrimeCount y m + triplePenalty y m.primeFactorsList : ℕ):ℝ) by positivity]
   · norm_num
+
+theorem chenMinorant_abs_le {N z y : ℕ} (hN : N < (z+1)^11) (p : ℕ) :
+    |chenMinorant N z y p| ≤ 5 := by
+  rw [chenMinorant_split]
+  by_cases h : p.Prime
+  · simpa only [h,↓reduceIte,one_mul] using (shiftedChenWeight_abs_le (y := y) hN p)
+  · simp [h]
 
 theorem sieve_lag_excess_le {N z y U H : ℕ} (hN : N < (z+1)^11) (M : ℕ → ℝ) (L D : ℝ)
     (hD : 0 ≤ D) (hL : 0 ≤ L) (hM : ∀ p ≤ U, |M p| ≤ L) (hH : H ≤ U) :
@@ -2535,5 +2551,169 @@ theorem exception_box_deficit (X H n A B N z y w t : ℕ) (c : ℝ) (hn : n ∈ 
   change _ ≤ -(boxMix n A B e chenIndicator + boxMix n A B M e)
   change _ ≤ boxMix n A B M M at hb
   linarith only [hb,h]
+
+private theorem small_power_cost (B N t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B) (hN : N ≤ 4*B^2) :
+    t*Nat.log 2 N ≤ 8*(B/t) := by
+  let W := B/t^2
+  have ht' : 0 < t^2 := Nat.pow_pos ht
+  have hw : t^2 ≤ W := (Nat.le_div_iff_mul_le ht').mpr (by simpa only [←pow_add] using hB)
+  have hw₁ : 1 ≤ W := ht'.trans_le hw
+  have hb : B ≤ 2*W^2 := by
+    have hrem := Nat.mod_lt B ht'
+    have he := Nat.mod_add_div B (t^2)
+    change B%t^2 + t^2*W = B at he
+    have hmul := Nat.mul_le_mul_right W hw
+    have hself : W ≤ W*W := Nat.le_mul_of_pos_right W hw₁
+    nlinarith only [he,hrem,hw,hmul,hself]
+  have hpow : N ≤ 2^(4+W*4) := by
+    rw [pow_add,pow_mul]
+    have hnb : N ≤ 16*W^4 := by nlinarith only [hN,Nat.pow_le_pow_left hb 2]
+    exact hnb.trans (Nat.mul_le_mul_left 16 (Nat.pow_le_pow_left (Nat.lt_two_pow_self.le) 4))
+  have hl : Nat.log 2 N ≤ 8*W := by
+    have h := Nat.log_mono_right (b := 2) hpow
+    rw [Nat.log_pow (by decide : 1 < 2)] at h
+    omega
+  have hW : t*W ≤ B/t := (Nat.le_div_iff_mul_le ht).mpr (by
+    rw [show t*W*t = W*t^2 by ring]; exact Nat.div_mul_le_self _ _)
+  have h := Nat.mul_le_mul_left t hl
+  nlinarith only [h,hW]
+
+-- In a square-root-length interval only few composite prime powers contribute to Λ.
+private theorem composite_powers_in_box (A B N t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B)
+    (hN : N ≤ 4*B^2) :
+    (((Finset.Icc A (A+B)).filter (fun n => n ≤ N ∧ IsPrimePow n ∧ ¬n.Prime)).card) ≤
+      58*(B/t) := by
+  classical
+  let T := (Finset.Icc 1 t) ×ˢ (Finset.Icc 1 (Nat.log 2 N))
+  let P := (Finset.Icc A (A+B)).filter (fun n => n ≤ N ∧ IsPrimePow n ∧ ¬n.Prime)
+  have hs : P ⊆ ((Finset.Icc A (A+B)) ∩ largeSquares N t) ∪ T.image (fun e => e.1^e.2) := by
+    intro n hn
+    obtain ⟨hI,hnN,hpow,hnot⟩ := Finset.mem_filter.mp hn
+    obtain ⟨p,k,pr,hk,he⟩ := (isPrimePow_nat_iff n).mp hpow
+    have hk2 : 2 ≤ k := by
+      by_contra! h
+      have : k=1 := by omega
+      have ep : p=n := by simpa only [this,pow_one] using he
+      exact hnot (ep ▸ pr)
+    have hpN : p ≤ N := ((Nat.le_self_pow hk.ne' p).trans_eq he).trans hnN
+    by_cases h : p ≤ t
+    · apply Finset.mem_union_right
+      have hlog : k ≤ Nat.log 2 N := Nat.le_log_of_pow_le (by decide)
+        (((Nat.pow_le_pow_left pr.two_le k).trans_eq he).trans hnN)
+      exact Finset.mem_image.mpr ⟨(p,k),Finset.mem_product.mpr ⟨Finset.mem_Icc.mpr ⟨pr.pos,h⟩,
+        Finset.mem_Icc.mpr ⟨hk,hlog⟩⟩,he⟩
+    · apply Finset.mem_union_left
+      refine Finset.mem_inter.mpr ⟨hI,Finset.mem_filter.mpr ⟨Finset.mem_Icc.mpr ⟨?_,hnN⟩,p,
+        Finset.mem_Icc.mpr ⟨by omega,hpN⟩,?_⟩⟩
+      · rw [←he]; exact Nat.pow_pos pr.pos
+      · rw [←he]; exact Nat.pow_dvd_pow p hk2
+  have hT : (T.image (fun e => e.1^e.2)).card ≤ t*Nat.log 2 N :=
+    Finset.card_image_le.trans (by simp [T,Nat.card_Icc])
+  have h := (Finset.card_le_card hs).trans ((Finset.card_union_le _ _).trans
+    (Nat.add_le_add (square_tail_short A B N t t ht le_rfl hB hN) hT))
+  have hlog := small_power_cost B N t ht hB hN
+  exact h.trans (by omega)
+
+private noncomputable def normalizedLambda (n : ℕ) : ℝ :=
+  ArithmeticFunction.vonMangoldt n / Real.log n
+
+private theorem normalizedLambda_bounds (n : ℕ) : 0 ≤ normalizedLambda n ∧ normalizedLambda n ≤ 1 := by
+  by_cases h : 1 < n
+  · have hl : 0 < Real.log (n:ℝ) := Real.log_pos (by exact_mod_cast h)
+    exact ⟨div_nonneg ArithmeticFunction.vonMangoldt_nonneg hl.le,
+      (div_le_one hl).mpr ArithmeticFunction.vonMangoldt_le_log⟩
+  · obtain rfl | rfl : n = 0 ∨ n = 1 := by omega
+    all_goals norm_num [normalizedLambda]
+
+-- The coefficients may include the signed shifted sieve or a second summand.
+theorem mangoldt_replacement_in_box (A B N t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B)
+    (hN : N ≤ 4*B^2) (v : ℕ → ℝ) (L : ℝ) (hL : 0 ≤ L)
+    (hv : ∀ n ∈ Finset.Icc A (A+B), |v n| ≤ L)
+    (hout : ∀ n ∈ Finset.Icc A (A+B), N < n → v n = 0) :
+    (∑ n ∈ Finset.Icc A (A+B), |(normalizedLambda n - (if n.Prime then 1 else 0))*v n|) ≤
+      L*((58*(B/t) : ℕ):ℝ) := by
+  classical
+  let I := Finset.Icc A (A+B)
+  let P := fun n : ℕ => n ≤ N ∧ IsPrimePow n ∧ ¬n.Prime
+  have hs (n : ℕ) (hn : n ∈ I) :
+      |(normalizedLambda n - (if n.Prime then 1 else 0))*v n| ≤ (if P n then L else 0) := by
+    by_cases hp : n.Prime
+    · have hl : Real.log (n:ℝ) ≠ 0 := (Real.log_pos (by exact_mod_cast hp.one_lt)).ne'
+      simp [normalizedLambda,ArithmeticFunction.vonMangoldt_apply_prime hp,hl,hp,P]
+    · by_cases hnN : n ≤ N
+      · by_cases hq : IsPrimePow n
+        · simpa only [P,hnN,hq,hp,not_false_eq_true,and_self,↓reduceIte,sub_zero,abs_mul,
+            abs_of_nonneg (normalizedLambda_bounds n).1,one_mul] using
+            mul_le_mul (normalizedLambda_bounds n).2 (hv n hn) (abs_nonneg (v n)) (by norm_num : (0:ℝ) ≤ 1)
+        · simp [P,hq,hp,normalizedLambda,ArithmeticFunction.vonMangoldt_eq_zero_iff.mpr hq]
+      · simp [P,hnN,hout n hn (by omega)]
+  have hcard : (((I.filter P).card):ℝ) ≤ ((58*(B/t):ℕ):ℝ) := by
+    exact_mod_cast composite_powers_in_box A B N t ht hB hN
+  refine (Finset.sum_le_sum hs).trans ?_
+  simpa only [Finset.sum_ite,Finset.sum_const_zero,Finset.sum_const,add_zero,nsmul_eq_mul,mul_comm L] using
+    (mul_le_mul_of_nonneg_right hcard hL)
+
+-- The translated signed Chen sieve can use Λ/log in local Fourier or convolution estimates.
+theorem chen_mangoldt_box_error (A B N z y t : ℕ) (ht : 0 < t) (hB : t^4 ≤ B)
+    (hN : N ≤ 4*B^2) (hcut : N < (z+1)^11) :
+    (∑ p ∈ Finset.Icc A (A+B), |normalizedLambda p*shiftedChenWeight N z y p - chenMinorant N z y p|) ≤
+      5*((58*(B/t):ℕ):ℝ) := by
+  have hs := mangoldt_replacement_in_box A B N t ht hB hN (shiftedChenWeight N z y) 5 (by norm_num)
+    (fun p _ => shiftedChenWeight_abs_le hcut p) (fun p _ h => by simp [shiftedChenWeight,show ¬p+2 ≤ N by omega])
+  simpa only [chenMinorant_split,sub_mul] using hs
+
+-- Absorb both prime-power errors into the square-divisor budget of the short box.
+theorem exception_mangoldt_box_deficit (X H n A B N z y w t : ℕ) (c : ℝ)
+    (hn : n ∈ exceptions X H) (hA : A+B ≤ n) (hw : 4 ≤ w) (hscale : w^4000 ≤ B+1)
+    (hc : 0 ≤ c) (ht : 0 < t) (htz : t ≤ z) (hsize : t^4 ≤ B) (hN : N ≤ 4*B^2)
+    (hcut : N < (z+1)*y^3) (hrough : N < (z+1)^11) :
+    let M := sieveModel w c
+    let e := fun p => normalizedLambda p*shiftedChenWeight N z y p - M p
+    c^2*(((B+1:ℕ):ℝ)/(400000*(1+4*Real.log w)^4)) - (1+c)*(340*(B/t):ℕ) ≤
+      -(boxMix n A B e chenIndicator + boxMix n A B M e) := by
+  classical
+  let M := sieveModel w c
+  let u := fun p => chenMinorant N z y p-M p
+  let e := fun p => normalizedLambda p*shiftedChenWeight N z y p-M p
+  let err := fun p => normalizedLambda p*shiftedChenWeight N z y p-chenMinorant N z y p
+  let K := 5*((58*(B/t):ℕ):ℝ)
+  let I := Finset.range (B+1)
+  have hsum (f : ℕ → ℕ) (a : ℕ) (hf : ∀ i ∈ I, f i ∈ Finset.Icc a (a+B)) (hi : Set.InjOn f (I : Set ℕ)) :
+      ∑ i ∈ I, |err (f i)| ≤ K := by
+    rw [←Finset.sum_image (f := fun p => |err p|) hi]
+    refine (Finset.sum_le_sum_of_subset_of_nonneg (Finset.image_subset_iff.mpr hf) (fun _ _ _ => abs_nonneg _)).trans ?_
+    exact chen_mangoldt_box_error a B N z y t ht hsize hN hrough
+  have hleft := hsum (fun i => A+i) A (fun i hi => by
+      have := Finset.mem_range.mp hi; exact Finset.mem_Icc.mpr ⟨by omega,by omega⟩)
+      (fun _ _ _ _ he => Nat.add_left_cancel he)
+  have hright := hsum (fun i => n-(A+i)) (n-(A+B)) (fun i hi => by
+      have := Finset.mem_range.mp hi; exact Finset.mem_Icc.mpr ⟨by omega,by omega⟩) (by
+        intro i hi j hj he
+        have h₁ := Finset.mem_range.mp hi
+        have h₂ := Finset.mem_range.mp hj
+        change n-(A+i) = n-(A+j) at he
+        omega)
+  have hp (p : ℕ) : e p-u p = err p := by dsimp [e,u,err]; ring
+  have hC (p : ℕ) : |chenIndicator p| ≤ 1 := by dsimp [chenIndicator]; split <;> norm_num
+  have hM (p : ℕ) : |M p| ≤ c := by dsimp [M,sieveModel]; split <;> simp [abs_of_nonneg hc,hc]
+  have h₁ : boxMix n A B e chenIndicator - boxMix n A B u chenIndicator ≤ K := by
+    unfold boxMix
+    rw [←Finset.sum_sub_distrib]
+    refine (Finset.sum_le_sum (fun i _ => ?_)).trans hleft
+    rw [←sub_mul,hp]
+    exact (le_abs_self _).trans ((abs_mul _ _).le.trans (mul_le_of_le_one_right (abs_nonneg _) (hC _)))
+  have h₂ : boxMix n A B M e - boxMix n A B M u ≤ c*K := by
+    unfold boxMix
+    rw [←Finset.sum_sub_distrib]
+    refine (Finset.sum_le_sum (g := fun i => c*|err (n-(A+i))|) (fun i _ => ?_)).trans ?_
+    · rw [←mul_sub,hp]
+      exact (le_abs_self _).trans ((abs_mul _ _).le.trans (mul_le_mul_of_nonneg_right (hM _) (abs_nonneg _)))
+    · rw [←Finset.mul_sum]; exact mul_le_mul_of_nonneg_left hright hc
+  have hx := exception_box_deficit X H n A B N z y w t c hn hA hw hscale hc ht htz hsize hN hcut
+  change _ - (1+c)*((50*(B/t):ℕ):ℝ) ≤ -(boxMix n A B u chenIndicator + boxMix n A B M u) at hx
+  change _ - (1+c)*((340*(B/t):ℕ):ℝ) ≤ -(boxMix n A B e chenIndicator + boxMix n A B M e)
+  dsimp only [K] at h₁ h₂
+  push_cast at h₁ h₂ hx ⊢
+  linarith only [h₁,h₂,hx]
 
 end Conjectures.Goldbach.ChenWindow
