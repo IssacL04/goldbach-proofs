@@ -2889,29 +2889,54 @@ private theorem geom_root_bound {v : ℂ} {q : ℕ} (hq : 0 < q) (hv : v^q = 1) 
   simp only [norm_pow,hnorm,one_pow,Finset.sum_const,Finset.card_range,nsmul_eq_mul,mul_one]
   exact_mod_cast (show Nat.mod k q ≤ q-1 by rw [natMod_library]; have := Nat.mod_lt k hq; omega)
 
+private def divisorPhase (d r : ℕ) (ξ : ℂ) (n : ℕ) : ℂ :=
+  if d ∣ n ∧ r ∣ n+2 then ξ^n else 0
+
+private theorem divisorPhase_step (d r : ℕ) (ξ : ℂ) (n : ℕ) :
+    divisorPhase d r ξ (n+d.lcm r) = ξ^(d.lcm r)*divisorPhase d r ξ n := by
+  have he : (d ∣ n+d.lcm r ∧ r ∣ n+d.lcm r+2) ↔ (d ∣ n ∧ r ∣ n+2) := by
+    rw [show n+d.lcm r+2=n+2+d.lcm r by omega]
+    simp only [Nat.dvd_add_left (Nat.dvd_lcm_left d r),Nat.dvd_add_left (Nat.dvd_lcm_right d r)]
+  by_cases h : d ∣ n ∧ r ∣ n+2 <;> simp [divisorPhase,he,h,pow_add,mul_comm]
+
+private theorem divisorPhase_piece (A d r m : ℕ) (ξ : ℂ) (hn : ‖ξ‖=1) (hm : m ≤ d.lcm r) :
+    ‖∑ i ∈ Finset.range m, divisorPhase d r ξ (A+i)‖ ≤ 1 := by
+  refine (norm_sum_le _ _).trans ?_
+  have he (i : ℕ) : ‖divisorPhase d r ξ (A+i)‖ = (if d ∣ A+i ∧ r ∣ A+i+2 then (1:ℝ) else 0) := by
+    unfold divisorPhase; split <;> simp [norm_pow,hn]
+  simp only [he,Finset.sum_boole]
+  exact_mod_cast divisor_block_one A d r m hm
+
+private theorem period_sum_translate (f : ℕ → ℂ) (L : ℕ) (hf : ∀ n, f (n+L)=f n) (A : ℕ) :
+    (∑ i ∈ Finset.range L, f (A+i)) = ∑ i ∈ Finset.range L, f i := by
+  induction A with
+  | zero => simp
+  | succ a ih =>
+    calc
+      _ = ∑ i ∈ Finset.range L, f (a+i) := by
+        have he := Finset.sum_range_succ' (fun i => f (a+i)) L
+        rw [Finset.sum_range_succ,hf] at he
+        simp only [Nat.add_zero] at he
+        simpa only [Nat.succ_add,Nat.add_succ] using (add_right_cancel he).symm
+      _ = _ := ih
+
+-- The exact rational frequency receives a main term only from resonant periods.
+private noncomputable def cellMean (d r q : ℕ) (ξ : ℂ) : ℂ :=
+  if q ∣ d.lcm r then (∑ i ∈ Finset.range (d.lcm r), divisorPhase d r ξ i)/(d.lcm r:ℕ) else 0
+
 -- Each complete lcm-period contains at most one nonzero term.
 private theorem divisor_pair_fourier (A B d r : ℕ) (hd : 0 < d) (hr : 0 < r) (ξ : ℂ) (hn : ‖ξ‖=1) :
     ‖∑ i ∈ Finset.range B, (if d ∣ A+i ∧ r ∣ A+i+2 then ξ^(A+i) else 0)‖ ≤
       ‖∑ j ∈ Finset.range (B/(d.lcm r)), (ξ^(d.lcm r))^j‖ + 1 := by
   let L := d.lcm r
-  let P := fun i => d ∣ A+i ∧ r ∣ A+i+2
-  let f := fun i => if P i then ξ^(A+i) else 0
+  let f := fun i => divisorPhase d r ξ (A+i)
   let v := ξ^L
   have hL : 0 < L := Nat.lcm_pos hd hr
-  have hnv : ‖v‖ = 1 := by simp [v,norm_pow,hn]
+  have hnv : ‖v‖=1 := by simp [v,norm_pow,hn]
   have hstep (i : ℕ) : f (i+L) = v*f i := by
-    have he : P (i+L) ↔ P i := by
-      dsimp [P]
-      rw [←Nat.add_assoc,show A+i+L+2=A+i+2+L by omega]
-      simp only [Nat.dvd_add_left (Nat.dvd_lcm_left d r),Nat.dvd_add_left (Nat.dvd_lcm_right d r),L]
-    by_cases h : P i <;> simp only [f,he,h,↓reduceIte,mul_zero,v,pow_add]
-    ring
-  have hpiece (m : ℕ) (hm : m ≤ L) : ‖∑ i ∈ Finset.range m, f i‖ ≤ 1 := by
-    refine (norm_sum_le _ _).trans ?_
-    have he (i : ℕ) : ‖f i‖ = (if P i then (1:ℝ) else 0) := by
-      dsimp [f]; split <;> simp [norm_pow,hn]
-    simp only [he,Finset.sum_boole]
-    exact_mod_cast divisor_block_one A d r m hm
+    dsimp only [f]; rw [←Nat.add_assoc]; exact divisorPhase_step d r ξ _
+  have hpiece (m : ℕ) (hm : m ≤ L) : ‖∑ i ∈ Finset.range m, f i‖ ≤ 1 :=
+    divisorPhase_piece A d r m ξ hn hm
   have hb := phase_blocks f L v hstep (B/L) (Nat.mod B L)
   simp only [natMod_library] at hb
   rw [Nat.div_add_mod'] at hb
@@ -3104,7 +3129,7 @@ theorem low_mangoldt_shift (A B D R : ℕ) (g : ArithmeticFunction ℝ) (L : ℝ
   exact h.trans (mul_le_mul_of_nonneg_right (mul_le_mul (norm_lambdaDiv_bank D) hsum
     (Finset.sum_nonneg fun _ _ => abs_nonneg _) ((Finset.sum_nonneg fun _ _ => abs_nonneg _).trans (norm_lambdaDiv_bank D))) hG)
 
--- Partial summation preserves a uniform prefix estimate under a positive decreasing factor.
+-- Summation by parts preserves a bound on the initial sums under a positive decreasing factor.
 private theorem abel_prefix (f : ℕ → ℂ) (v : ℕ → ℝ) (T : ℝ) (B : ℕ)
     (hpre : ∀ k ≤ B, ‖∑ i ∈ Finset.range k, f i‖ ≤ T)
     (hv : ∀ j, 0 ≤ v j) (hdec : ∀ j, v (j+1) ≤ v j) :
@@ -3393,25 +3418,27 @@ theorem chen_box_discard_low_minor (J N z y A B D R P : ℕ) [NeZero J] (hcut : 
   change ‖∑ i ∈ Finset.range B, (lo (A+i) - freqPart Kᶜ u ((A+i:ℕ):ZMod J))*v i‖*(P:ℝ) ≤ _
   rwa [he]
 
+private theorem unit_pow_error (v : ℂ) (hv : ‖v‖=1) (i : ℕ) : ‖v^i-1‖ ≤ (i:ℝ)*‖v-1‖ := by
+  induction i with
+  | zero => simp
+  | succ i ih =>
+    rw [show v^(i+1)-1 = (v^i-1)*v+(v-1) by rw [pow_succ]; ring]
+    have hh := norm_add_le ((v^i-1)*v) (v-1)
+    rw [norm_mul,hv,mul_one] at hh
+    push_cast; linarith only [hh,ih]
+
+
 -- A short geometric progression detects grid phases close to one.
 private theorem near_one_sum (v : ℂ) (T : ℕ) (hT : 0 < T) (hv : ‖v‖=1)
     (hnear : ‖v-1‖ < (((2*T:ℕ):ℝ))⁻¹) :
     (T:ℝ)/2 ≤ ‖∑ i ∈ Finset.range T, v^i‖ := by
-  have hpow (i : ℕ) : ‖v^i-1‖ ≤ (i:ℝ)*‖v-1‖ := by
-    induction i with
-    | zero => simp
-    | succ i ih =>
-      rw [show v^(i+1)-1 = (v^i-1)*v + (v-1) by rw [pow_succ]; ring]
-      have h := norm_add_le ((v^i-1)*v) (v-1)
-      rw [norm_mul,hv,mul_one] at h
-      push_cast; linarith only [h,ih]
   have hpos : (0:ℝ) < T := by exact_mod_cast hT
   have hnear' : ‖v-1‖*(2*(T:ℝ)) ≤ 1 := by
     rw [←le_div_iff₀ (by positivity : 0 < 2*(T:ℝ))]
     simpa only [Nat.cast_mul,Nat.cast_ofNat,one_div] using hnear.le
   have each (i : ℕ) (hi : i ∈ Finset.range T) : ‖v^i-1‖ ≤ (1/2:ℝ) := by
     have hz : (i:ℝ) ≤ T := by exact_mod_cast (Finset.mem_range.mp hi).le
-    linarith only [hpow i,mul_le_mul_of_nonneg_right hz (norm_nonneg (v-1)),hnear']
+    linarith only [unit_pow_error v hv i,mul_le_mul_of_nonneg_right hz (norm_nonneg (v-1)),hnear']
   have hdiff : ‖(∑ i ∈ Finset.range T, v^i) - (T:ℂ)‖ ≤ (T:ℝ)/2 := by
     have eq : (T:ℂ) = ∑ _i ∈ Finset.range T, (1:ℂ) := by simp
     rw [eq,←Finset.sum_sub_distrib]
@@ -3534,5 +3561,406 @@ theorem chen_short_box_low_divisors (J N z y A B s : ℕ) [NeZero J] (hcut : N <
         ∑ i ∈ Finset.range B, (lo (A+i)-major ((A+i:ℕ):ZMod J))*v i :=
       Finset.sum_congr rfl (fun i _ => congrArg (·*v i) (he i))
     rwa [eq]
+
+private theorem geom_delta (v : ℂ) (hv : ‖v‖=1) (k : ℕ) :
+    ‖∑ i ∈ Finset.range k, v^i‖*‖v-1‖ ≤ 2 := by
+  rw [←norm_mul,geom_sum_mul]
+  exact (norm_sub_le _ _).trans (by simp [norm_pow,hv]; norm_num)
+
+-- The geometric sums over successive blocks cancel the drift inside each complete period.
+private theorem slow_zero_period (f : ℕ → ℂ) (L B : ℕ) (hL : 0 < L) (C : ℝ)
+    (hper : ∀ i, f (i+L)=f i) (hzero : ∑ i ∈ Finset.range L, f i = 0)
+    (hmass : ∀ m ≤ L, ∑ i ∈ Finset.range m, ‖f i‖ ≤ C)
+    (ω : ℂ) (hw : ‖ω‖=1) (hnear : ‖ω-1‖ < (((2*L:ℕ):ℝ))⁻¹) :
+    ‖∑ i ∈ Finset.range B, ω^i*f i‖ ≤ 5*C := by
+  let F := fun i => ω^i*f i
+  have hstep (i : ℕ) : F (i+L) = ω^L*F i := by dsimp [F]; rw [pow_add,hper]; ring
+  have hlocal : ‖∑ i ∈ Finset.range L, F i‖ ≤ (L:ℝ)*‖ω-1‖*C := by
+    have he : ∑ i ∈ Finset.range L, F i = ∑ i ∈ Finset.range L, (ω^i-1)*f i := by
+      simp only [F,sub_mul,one_mul,Finset.sum_sub_distrib,hzero,sub_zero]
+    rw [he]
+    refine (norm_sum_le _ _).trans ?_
+    have hb (i : ℕ) (hi : i ∈ Finset.range L) : ‖(ω^i-1)*f i‖ ≤ ((L:ℝ)*‖ω-1‖)*‖f i‖ := by
+      rw [norm_mul]
+      apply mul_le_mul_of_nonneg_right _ (norm_nonneg _)
+      exact (unit_pow_error ω hw i).trans (mul_le_mul_of_nonneg_right (by exact_mod_cast (Finset.mem_range.mp hi).le) (norm_nonneg _))
+    refine (Finset.sum_le_sum hb).trans ?_
+    rw [←Finset.mul_sum]
+    exact mul_le_mul_of_nonneg_left (hmass L le_rfl) (by positivity)
+  have hgeom (k : ℕ) : ‖∑ j ∈ Finset.range k, (ω^L)^j‖*((L:ℝ)*‖ω-1‖) ≤ 4 := by
+    have hlow := near_one_sum ω L hL hw hnear
+    have h := mul_le_mul_of_nonneg_right hlow (norm_nonneg (ω-1))
+    rw [←norm_mul,geom_sum_mul] at h
+    have hL' : (L:ℝ)*‖ω-1‖ ≤ 2*‖ω^L-1‖ := by linarith only [h]
+    have hb := mul_le_mul_of_nonneg_left hL' (norm_nonneg (∑ j ∈ Finset.range k,(ω^L)^j))
+    have hc := geom_delta (ω^L) (by simp [norm_pow,hw]) k
+    linarith only [hb,hc]
+  have hC : 0 ≤ C := (Finset.sum_nonneg fun _ _ => norm_nonneg _).trans (hmass L le_rfl)
+  have he := phase_blocks F L (ω^L) hstep (B/L) (Nat.mod B L)
+  simp only [natMod_library] at he
+  rw [Nat.div_add_mod'] at he
+  change ‖∑ i ∈ Finset.range B, F i‖ ≤ _
+  rw [he]
+  refine (norm_add_le _ _).trans ?_
+  rw [norm_mul,norm_mul,norm_pow,norm_pow,hw,one_pow,one_pow,one_mul]
+  have hu : ‖∑ i ∈ Finset.range (Nat.mod B L), F i‖ ≤ C := by
+    refine (norm_sum_le _ _).trans ?_
+    simpa only [F,norm_mul,norm_pow,hw,one_pow,one_mul] using hmass (Nat.mod B L) (Nat.mod_lt _ hL).le
+  have hmain := mul_le_mul_of_nonneg_left hlocal (norm_nonneg (∑ j ∈ Finset.range (B/L),(ω^L)^j))
+  have hg := mul_le_mul_of_nonneg_right (hgeom (B/L)) hC
+  change _ + ‖∑ i ∈ Finset.range (Nat.mod B L), F i‖ ≤ _
+  linarith only [hmain,hg,hu]
+
+-- A nontrivial q-th root stays away from one, uniformly over composite q as well.
+private theorem root_chord (v : ℂ) (q : ℕ) (hq : 0 < q) (hv : ‖v‖=1) (hr : v^q=1)
+    (hne : v ≠ 1) : (((2*q:ℕ):ℝ))⁻¹ ≤ ‖v-1‖ := by
+  by_contra! hsmall
+  have hh := near_one_sum v q hq hv hsmall
+  rw [geom_sum_eq hne,hr,sub_self,zero_div,norm_zero] at hh
+  have hq' : (0:ℝ)<q := by exact_mod_cast hq
+  linarith
+private theorem rational_cell_slow (A B d r q U : ℕ) (hd : 0 < d) (hr : 0 < r) (hq : 0 < q)
+    (hU : d.lcm r ≤ U) (ξ ω : ℂ) (hξ : IsPrimitiveRoot ξ q) (hn : ‖ξ‖=1) (hw : ‖ω‖=1)
+    (hclose : 4*(q:ℝ)*U*‖ω-1‖ < 1) :
+    ‖∑ i ∈ Finset.range B, ω^(A+i)*(divisorPhase d r ξ (A+i)-cellMean d r q ξ)‖ ≤ 10*q := by
+  let L := d.lcm r
+  let f := divisorPhase d r ξ
+  have hL : 0 < L := Nat.lcm_pos hd hr
+  have hL' : (0:ℝ) < L := by exact_mod_cast hL
+  have hq' : (1:ℝ) ≤ q := by exact_mod_cast hq
+  have ht : (L:ℝ)*‖ω-1‖ ≤ (U:ℝ)*‖ω-1‖ :=
+    mul_le_mul_of_nonneg_right (by exact_mod_cast hU) (norm_nonneg _)
+  have hcloseL : 4*(q:ℝ)*((L:ℝ)*‖ω-1‖) < 1 := by
+    have hh := mul_le_mul_of_nonneg_left ht (show 0 ≤ 4*(q:ℝ) by positivity)
+    linarith only [hh,hclose]
+  have hnear : ‖ω-1‖ < (((2*L:ℕ):ℝ))⁻¹ := by
+    rw [←one_div,lt_div_iff₀ (by positivity)]
+    push_cast
+    have hqL := mul_le_mul_of_nonneg_right hq' (show 0 ≤ (L:ℝ)*‖ω-1‖ by positivity)
+    linarith only [hcloseL,hqL,show 0 ≤ (L:ℝ)*‖ω-1‖ by positivity]
+  by_cases hres : q ∣ L
+  · have hper (i : ℕ) : f (i+L)=f i := by
+      change divisorPhase d r ξ (i+d.lcm r)=_
+      rw [divisorPhase_step,(hξ.pow_eq_one_iff_dvd L).mpr hres,one_mul]
+    let S := ∑ i ∈ Finset.range L, f i
+    let c := S/(L:ℂ)
+    have hec : cellMean d r q ξ = c := by simp only [cellMean,show q ∣ d.lcm r from hres,↓reduceIte]; rfl
+    have hs : ‖S‖ ≤ 1 := by simpa only [Nat.zero_add] using divisorPhase_piece 0 d r L ξ hn le_rfl
+    have onePeriod : (L:ℂ)*c=S := by dsimp [c]; field_simp [show (L:ℂ) ≠ 0 by exact_mod_cast hL.ne']
+    have hzero : ∑ i ∈ Finset.range L, (f (A+i)-c)=0 := by
+      rw [Finset.sum_sub_distrib,period_sum_translate f L hper,Finset.sum_const,Finset.card_range,nsmul_eq_mul,onePeriod]
+      exact sub_self _
+    have hmass (m : ℕ) (hm : m ≤ L) : ∑ i ∈ Finset.range m, ‖f (A+i)-c‖ ≤ 2 := by
+      refine (Finset.sum_le_sum (fun i _ => norm_sub_le (f (A+i)) c)).trans ?_
+      rw [Finset.sum_add_distrib,Finset.sum_const,Finset.card_range,nsmul_eq_mul]
+      have hpoint (i : ℕ) : ‖f (A+i)‖ = (if d ∣ A+i ∧ r ∣ A+i+2 then (1:ℝ) else 0) := by
+        dsimp [f,divisorPhase]; split <;> simp [norm_pow,hn]
+      have hraw : ∑ i ∈ Finset.range m, ‖f (A+i)‖ ≤ 1 := by
+        simp only [hpoint,Finset.sum_boole]; exact_mod_cast divisor_block_one A d r m hm
+      have hrat : (m:ℝ)/L ≤ 1 := (div_le_one hL').mpr (by exact_mod_cast hm)
+      have hcm : (m:ℝ)*‖c‖ ≤ 1 := by
+        dsimp only [c]; rw [norm_div,Complex.norm_natCast,mul_div_left_comm]
+        exact (mul_le_mul_of_nonneg_left hrat (norm_nonneg S)).trans (by simpa using hs)
+      linarith
+    have hb := slow_zero_period (fun i => f (A+i)-c) L B hL 2
+      (fun i => by rw [←Nat.add_assoc,hper]) hzero hmass ω hw hnear
+    rw [hec]
+    simp_rw [pow_add,mul_assoc]
+    rw [←Finset.mul_sum,norm_mul,norm_pow,hw,one_pow,one_mul]
+    exact hb.trans (by linarith)
+  · have hec : cellMean d r q ξ = 0 := by simp [cellMean,show ¬q ∣ d.lcm r from hres]
+    have hh (i : ℕ) : ω^(A+i)*(divisorPhase d r ξ (A+i)-cellMean d r q ξ) =
+          divisorPhase d r (ξ*ω) (A+i) := by
+      rw [hec,sub_zero]; unfold divisorPhase; split <;> simp [mul_pow,mul_comm]
+    simp_rw [hh]
+    have hunit : ‖ξ*ω‖=1 := by simp [hn,hw]
+    have hx := divisor_pair_fourier A B d r hd hr (ξ*ω) hunit
+    have hnon : ξ^L ≠ 1 := fun he => hres ((hξ.pow_eq_one_iff_dvd L).mp he)
+    have hroot : (ξ^L)^q=1 := by rw [←pow_mul,Nat.mul_comm,pow_mul,hξ.pow_eq_one,one_pow]
+    have sep := root_chord (ξ^L) q hq (by simp [norm_pow,hn]) hroot hnon
+    have hfar : ‖ξ^L-1‖ ≤ (L:ℝ)*‖ω-1‖ + ‖(ξ*ω)^L-1‖ := by
+      have he : ξ^L-1 = ξ^L*(1-ω^L)+((ξ*ω)^L-1) := by rw [mul_pow]; ring
+      calc
+        ‖ξ^L-1‖ = _ := congrArg norm he
+        _ ≤ _ := norm_add_le _ _
+        _ ≤ _ := by rw [norm_mul,norm_pow,hn,one_pow,one_mul,norm_sub_rev (1:ℂ)]; exact add_le_add_left (unit_pow_error ω hw L) _
+    have hsep : 1 ≤ (4*(q:ℝ))*‖(ξ*ω)^L-1‖ := by
+      have hpq : (0:ℝ)<2*q := by positivity
+      have hlo : 1 ≤ ‖ξ^L-1‖*(2*(q:ℝ)) := (div_le_iff₀ hpq).mp (by simpa only [one_div,Nat.cast_mul,Nat.cast_ofNat] using sep)
+      have hc := mul_le_mul_of_nonneg_right hfar hpq.le
+      linarith only [hlo,hc,hcloseL]
+    let K := ‖∑ j ∈ Finset.range (B/L), ((ξ*ω)^L)^j‖
+    have hg := geom_delta ((ξ*ω)^L) (by rw [norm_pow,hunit,one_pow]) (B/L)
+    have hK : K ≤ 8*q := by
+      have hh' := mul_le_mul_of_nonneg_left hsep (show 0 ≤ K by dsimp [K]; positivity)
+      have hh'' := mul_le_mul_of_nonneg_left hg (show 0 ≤ 4*(q:ℝ) by positivity)
+      dsimp only [K] at *
+      linarith only [hh',hh'']
+    change ‖∑ i ∈ Finset.range B, divisorPhase d r (ξ*ω) (A+i)‖ ≤ _
+    exact hx.trans (by change K+1 ≤ 10*q; linarith)
+private noncomputable def bankMean (D R q : ℕ) (a b : ℕ → ℂ) (ξ : ℂ) : ℂ :=
+  ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*cellMean d r q ξ
+
+private theorem bank_slow (A B D R q : ℕ) (a b : ℕ → ℂ) (ξ ω : ℂ)
+    (hξ : IsPrimitiveRoot ξ q) (hn : ‖ξ‖=1) (hq : 0 < q) (hw : ‖ω‖=1)
+    (hclose : 4*(q:ℝ)*(D*R:ℕ)*‖ω-1‖ < 1) :
+    ‖∑ i ∈ Finset.range B, ω^(A+i)*(ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)
+      - bankMean D R q a b ξ)‖ ≤
+      (∑ d ∈ Finset.Icc 1 D, ‖a d‖)*(∑ r ∈ Finset.Icc 1 R, ‖b r‖)*(10*(q:ℝ)) := by
+  have he (i : ℕ) : ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2) =
+      ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*divisorPhase d r ξ (A+i) := by
+    unfold divisorPrefix
+    rw [Finset.mul_sum (Finset.Icc 1 D),Finset.sum_mul]
+    apply Finset.sum_congr rfl
+    intro d _
+    rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro r _
+    by_cases hd : d ∣ A+i <;> by_cases hr : r ∣ A+i+2 <;> simp [divisorPhase,hd,hr]
+    ring
+  have hc (i : ℕ) : ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2) - bankMean D R q a b ξ =
+      ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*(divisorPhase d r ξ (A+i)-cellMean d r q ξ) := by
+    rw [he]; simp only [bankMean,mul_sub,Finset.sum_sub_distrib]
+  have hew (i : ℕ) : ω^(A+i)*(ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2) - bankMean D R q a b ξ) =
+      ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, (a d*b r)*(ω^(A+i)*(divisorPhase d r ξ (A+i)-cellMean d r q ξ)) := by
+    rw [hc]; simp only [Finset.mul_sum]
+    apply Finset.sum_congr rfl; intro d _; apply Finset.sum_congr rfl; intro r _; ring
+  simp_rw [hew]
+  rw [Finset.sum_comm]
+  calc
+    _ ≤ ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R, ‖a d‖*‖b r‖*(10*(q:ℝ)) := by
+      refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun d hd => ?_)
+      rw [Finset.sum_comm]
+      refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun r hr => ?_)
+      rw [←Finset.mul_sum,norm_mul,norm_mul]
+      exact mul_le_mul_of_nonneg_left
+        (rational_cell_slow A B d r q (D*R) (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1 hq
+          ((Nat.le_of_dvd (Nat.mul_pos (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1) (Nat.lcm_dvd_mul d r)).trans
+            (Nat.mul_le_mul (Finset.mem_Icc.mp hd).2 (Finset.mem_Icc.mp hr).2)) ξ ω hξ hn hw hclose) (by positivity)
+    _ = _ := by simp only [Finset.mul_sum,Finset.sum_mul]; exact Finset.sum_comm
+
+-- The Fourier transform of the log-normalized low-divisor part has an explicit rational main term.
+private noncomputable def chenBankMean (D R q N z y : ℕ) (ξ : ℂ) : ℂ :=
+  bankMean D R q (fun d => (lambdaDiv D d:ℂ)) (fun r => (shiftDiv (chenDivisorInput N z y) r:ℂ)) ξ
+
+theorem chen_low_slow (N z y A B D R q : ℕ) (hcut : N < (z+1)^11) (hA : 2 ≤ A) (hq : 0 < q)
+    (ξ ω : ℂ) (hξ : IsPrimitiveRoot ξ q) (hn : ‖ξ‖=1) (hw : ‖ω‖=1)
+    (hclose : 4*(q:ℝ)*(D*R:ℕ)*‖ω-1‖ < 1) :
+    ‖∑ i ∈ Finset.range B, (ω^(A+i)*(ξ^(A+i)*analyticPrefix D R (A+i) N z y -
+       chenBankMean D R q N z y ξ*((Real.log ((A+i:ℕ):ℝ))⁻¹:ℝ)))‖ ≤
+      (Real.log (A:ℝ))⁻¹*((D:ℝ)*Real.log D*((R:ℝ)*(harmonic R:ℝ)*5)*(10*(q:ℝ))) := by
+  let g := chenDivisorInput N z y
+  let a := fun d => (lambdaDiv D d:ℂ)
+  let b := fun r => (shiftDiv g r:ℂ)
+  let M := chenBankMean D R q N z y ξ
+  let f := fun i : ℕ => ω^(A+i)*(ξ^(A+i)*divisorPrefix D a (A+i)*divisorPrefix R b (A+i+2)-M)
+  let v := fun i : ℕ => (Real.log ((A+i:ℕ):ℝ))⁻¹
+  have hg (m : ℕ) : |g m| ≤ 5 := by
+    dsimp [g,chenDivisorInput]; split
+    · norm_num
+    · split
+      · exact shiftedChenWeight_abs_le hcut _
+      · norm_num
+  have hmass : (∑ r ∈ Finset.Icc 1 R, |shiftDiv g r|) ≤ (R:ℝ)*(harmonic R:ℝ)*5 := by
+    have h := Finset.sum_le_sum (s := Finset.Icc 1 R) (fun r _ => norm_shiftDiv g 5 hg r)
+    rw [←Finset.sum_mul] at h
+    exact h.trans (mul_le_mul_of_nonneg_right (divisor_count_sum R) (by norm_num))
+  have hpre (k : ℕ) : ‖∑ i ∈ Finset.range k, f i‖ ≤
+      (D:ℝ)*Real.log D*((R:ℝ)*(harmonic R:ℝ)*5)*(10*(q:ℝ)) := by
+    have h := bank_slow A k D R q a b ξ ω hξ hn hq hw hclose
+    simp only [a,b,Complex.norm_real,Real.norm_eq_abs] at h
+    exact h.trans (mul_le_mul_of_nonneg_right (mul_le_mul (norm_lambdaDiv_bank D) hmass
+      (Finset.sum_nonneg fun _ _ => abs_nonneg _) ((Finset.sum_nonneg fun _ _ => abs_nonneg _).trans (norm_lambdaDiv_bank D))) (by positivity))
+  have hl (i : ℕ) : 0 < Real.log ((A+i:ℕ):ℝ) := Real.log_pos (by exact_mod_cast (show 1 < A+i by omega))
+  have hh := abel_prefix f v _ B (fun k _ => hpre k) (fun i => inv_nonneg.mpr (hl i).le) (fun i =>
+      inv_anti₀ (hl i) (Real.log_le_log (by positivity) (by exact_mod_cast (show A+i ≤ A+(i+1) by omega))))
+  have he (i : ℕ) : (ω^(A+i)*(ξ^(A+i)*analyticPrefix D R (A+i) N z y -
+      chenBankMean D R q N z y ξ*((Real.log ((A+i:ℕ):ℝ))⁻¹:ℝ))) = (v i:ℂ)*f i := by
+    dsimp only [v,f,a,b,g,M,analyticPrefix]; ring
+  simpa only [he,v,Nat.add_zero] using hh
+-- Resolve a near return of the l-th power into a rational frequency and a slow phase.
+private theorem rational_near_phase (v : ℂ) (hn : ‖v‖=1) (l : ℕ) (hl : 0 < l) :
+    ∃ q : ℕ, 0 < q ∧ q ∣ l ∧ ∃ ξ ω : ℂ, IsPrimitiveRoot ξ q ∧ ‖ξ‖=1 ∧ ‖ω‖=1 ∧
+      ξ*ω=v ∧ (l:ℝ)*‖ω-1‖ ≤ 2*‖v^l-1‖ := by
+  let θ := (v^l).arg
+  let ω := Complex.exp (Complex.I*((θ/l:ℝ):ℂ))
+  let ξ := v/ω
+  have hl' : (0:ℝ) < l := by exact_mod_cast hl
+  have hvl : ‖v^l‖=1 := by simp [norm_pow,hn]
+  have hbase : Complex.exp (Complex.I*(θ:ℂ))=v^l := by
+    have h := Complex.norm_mul_exp_arg_mul_I (v^l)
+    rw [hvl,Complex.ofReal_one,one_mul,mul_comm] at h
+    exact h
+  have hw : ‖ω‖=1 := by dsimp [ω]; rw [mul_comm]; exact Complex.norm_exp_ofReal_mul_I _
+  have hω : ω ≠ 0 := fun h => by simp [h] at hw
+  have hwL : ω^l = v^l := by
+    dsimp [ω]
+    rw [←Complex.exp_nat_mul,←hbase]
+    congr 1
+    push_cast
+    field_simp [show (l:ℂ) ≠ 0 by exact_mod_cast hl.ne']
+  have hvne : v ≠ 0 := fun h => by simp [h] at hn
+  have hx : ξ^l=1 := by dsimp [ξ]; rw [div_pow,hwL,div_self (pow_ne_zero _ hvne)]
+  have hq := orderOf_dvd_of_pow_eq_one hx
+  refine ⟨orderOf ξ,Nat.pos_of_dvd_of_pos hq hl,hq,ξ,ω,IsPrimitiveRoot.orderOf ξ,?_,hw,div_mul_cancel₀ v hω,?_⟩
+  · simp [ξ,hn,hw]
+  have hangle : |θ| ≤ 2*‖v^l-1‖ := by
+    have hθ : |θ/2| ≤ Real.pi/2 := by rw [abs_div,abs_of_pos (by norm_num : (0:ℝ)<2)]; gcongr; exact Complex.abs_arg_le_pi _
+    have hs := Real.mul_abs_le_abs_sin hθ
+    rw [abs_div,abs_of_pos (by norm_num : (0:ℝ)<2)] at hs
+    have hch := Complex.norm_exp_I_mul_ofReal_sub_one θ
+    rw [hbase,Real.norm_eq_abs,abs_mul,abs_of_pos (by norm_num : (0:ℝ)<2)] at hch
+    have hπ := Real.pi_lt_four
+    have hpi := mul_le_mul_of_nonneg_left hs Real.pi_pos.le
+    field_simp [Real.pi_ne_zero] at hpi
+    nlinarith [abs_nonneg (Real.sin (θ/2)), mul_nonneg (by linarith : 0 ≤ 4-Real.pi) (abs_nonneg (Real.sin (θ/2)))]
+  have hsmall := Real.norm_exp_I_mul_ofReal_sub_one_le (x := θ/l)
+  rw [Real.norm_eq_abs,abs_div,abs_of_pos hl'] at hsmall
+  exact (show (l:ℝ)*‖ω-1‖ ≤ |θ| by
+    rw [mul_comm]; exact (le_div_iff₀ hl').mp hsmall).trans hangle
+private theorem low_mass_bound (s A : ℕ) (hs : 0<s) (hA : 2≤A) :
+    (Real.log (A:ℝ))⁻¹*((s:ℝ)*Real.log s*((s:ℝ)*(harmonic s:ℝ)*5)) ≤ 10*(s:ℝ)^4 := by
+  have hs' : (1:ℝ) ≤ s := by exact_mod_cast hs
+  have hl := Real.log_nonneg hs'
+  have hlogA : (1/2:ℝ) ≤ Real.log A := by
+    have hh := Real.one_sub_inv_le_log_of_pos (by norm_num : (0:ℝ)<2)
+    norm_num at hh
+    exact hh.trans (Real.log_le_log (by norm_num) (by exact_mod_cast hA))
+  have hi : (Real.log A)⁻¹ ≤ 2 := by simpa using (inv_anti₀ (by norm_num : (0:ℝ)<1/2) hlogA)
+  have hls : Real.log (s:ℝ) ≤ s := by linarith only [Real.log_le_sub_one_of_pos (by positivity : (0:ℝ)<s)]
+  have hharm : (0:ℝ) ≤ harmonic s := by exact_mod_cast (show (0:ℚ) ≤ harmonic s by
+    rw [harmonic_eq_sum_Icc]; exact Finset.sum_nonneg (fun _ _ => by positivity))
+  have h₁ := mul_le_mul hls (harmonic_le_nat s) hharm (Nat.cast_nonneg s)
+  have h₂ := mul_le_mul_of_nonneg_left h₁ (show 0 ≤ (s:ℝ)^2*5 by positivity)
+  have h₃ := mul_le_mul hi (le_refl ((s:ℝ)*Real.log s*((s:ℝ)*(harmonic s:ℝ)*5))) (by positivity) (by norm_num : (0:ℝ) ≤ 2)
+  linarith only [h₂,h₃]
+
+-- One rational main term suffices at every major frequency, uniformly in the box length.
+-- Outside the major arcs the same bound holds with zero main term.
+theorem chen_low_frequency_profile (N z y A B s : ℕ) (hcut : N < (z+1)^11) (hA : 2 ≤ A) (hs : 0 < s)
+    (v : ℂ) (hv : ‖v‖=1) :
+    let S := ∑ i ∈ Finset.range B, v^(A+i)*analyticPrefix s s (A+i) N z y
+    let P : ℝ := 16*(s:ℝ)^3
+    let distant := ∀ l ∈ Finset.Icc 1 (s*s), P⁻¹ ≤ ‖v^l-1‖
+    (distant → ‖S‖ ≤ 330*(s:ℝ)^7) ∧ (¬distant → ∃ q : ℕ, 0 < q ∧ q ≤ s*s ∧ ∃ ξ ω : ℂ, IsPrimitiveRoot ξ q ∧ ‖ξ‖=1 ∧ ‖ω‖=1 ∧ ξ*ω=v ∧
+      ‖S-chenBankMean s s q N z y ξ*
+        (∑ i ∈ Finset.range B, ω^(A+i)*((Real.log ((A+i:ℕ):ℝ))⁻¹:ℝ))‖ ≤ 100*(s:ℝ)^6) := by
+  classical
+  let P : ℝ := 16*(s:ℝ)^3
+  let S := ∑ i ∈ Finset.range B, v^(A+i)*analyticPrefix s s (A+i) N z y
+  have hP : 0 < P := by dsimp [P]; positivity
+  have hs' : (1:ℝ) ≤ s := by exact_mod_cast hs
+  have hs3 : (1:ℝ) ≤ (s:ℝ)^3 := one_le_pow₀ hs'
+  have hm := low_mass_bound s A hs hA
+  dsimp only
+  constructor
+  · intro hsep
+    have hb := chen_low_divisor_minor_arcs N z y A B s s hcut hA v hv (P⁻¹) (inv_pos.mpr hP) hsep
+    rw [div_inv_eq_mul,←mul_assoc] at hb
+    have hb' := mul_le_mul_of_nonneg_right hm (show 0 ≤ 2*P+1 by positivity)
+    have hp' : 2*P+1 ≤ 33*(s:ℝ)^3 := by dsimp [P]; linarith
+    have ht := mul_le_mul_of_nonneg_left hp' (show 0≤10*(s:ℝ)^4 by positivity)
+    calc
+      _ ≤ _ := hb
+      _ = _ := by ring
+      _ ≤ _ := hb'
+      _ ≤ _ := ht
+      _ = _ := by ring
+  · intro hsep
+    push Not at hsep
+    obtain ⟨l,hl,hnear⟩ := hsep
+    obtain ⟨hl₀,hlU⟩ := Finset.mem_Icc.mp hl
+    obtain ⟨q,hq,hql,ξ,ω,hξ,hn,hw,hv',hω⟩ := rational_near_phase v hv l hl₀
+    have hql' : q ≤ l := Nat.le_of_dvd hl₀ hql
+    have hS2 : ((s*s:ℕ):ℝ) ≤ (s:ℝ)^3 := by
+      push_cast
+      calc (s:ℝ)*s ≤ (s*s)*s := le_mul_of_one_le_right (by positivity) hs'
+           _ = _ := by ring
+    have hh : ‖v^l-1‖*P < 1 := (lt_div_iff₀ hP).mp (by simpa only [one_div] using hnear)
+    have hsmall : 4*(q:ℝ)*(s*s:ℕ)*‖ω-1‖ < 1 := by
+      have hqω := mul_le_mul_of_nonneg_right (by exact_mod_cast hql' : (q:ℝ) ≤ l) (norm_nonneg (ω-1))
+      have hqg := mul_le_mul (hqω.trans hω) hS2 (by positivity) (by positivity : 0 ≤ 2*‖v^l-1‖)
+      dsimp only [P] at hh
+      push_cast at hqg ⊢
+      nlinarith only [hqg,hh,show 0 ≤ ‖v^l-1‖*(s:ℝ)^3 by positivity]
+    refine ⟨q,hq,hql'.trans hlU,ξ,ω,hξ,hn,hw,hv',?_⟩
+    have hb := chen_low_slow N z y A B s s q hcut hA hq ξ ω hξ hn hw hsmall
+    have e (i : ℕ) : ω^(A+i)*(ξ^(A+i)*analyticPrefix s s (A+i) N z y -
+          chenBankMean s s q N z y ξ*((Real.log ((A+i:ℕ):ℝ))⁻¹:ℝ)) =
+        v^(A+i)*analyticPrefix s s (A+i) N z y -
+          chenBankMean s s q N z y ξ*(ω^(A+i)*((Real.log ((A+i:ℕ):ℝ))⁻¹:ℝ)) := by
+      rw [←hv',mul_pow]; ring
+    simp only [e,Finset.sum_sub_distrib,←Finset.mul_sum] at hb
+    have hq2 : (q:ℝ) ≤ (s:ℝ)^2 := by rw [sq]; exact_mod_cast hql'.trans hlU
+    have ht := mul_le_mul_of_nonneg_right hm (show 0 ≤ 10*(q:ℝ) by positivity)
+    have ht' := mul_le_mul_of_nonneg_left hq2 (show 0 ≤ 100*(s:ℝ)^4 by positivity)
+    refine hb.trans ?_
+    linarith only [ht,ht']
+-- Below the roughness threshold the shifted Dirichlet coefficients are exactly Möbius.
+private theorem chen_shift_small (N z y r : ℕ) (hr : 0 < r) (hrz : r ≤ z) :
+    shiftDiv (chenDivisorInput N z y) r = (ArithmeticFunction.moebius r:ℝ) := by
+  simp only [shiftDiv,ArithmeticFunction.mul_apply,ArithmeticFunction.intCoe_apply]
+  rw [Nat.sum_divisorsAntidiagonal (fun i j => chenDivisorInput N z y i * (ArithmeticFunction.moebius j:ℝ))]
+  rw [Finset.sum_eq_single 1]
+  · simp [chenDivisorInput]
+  · intro d hd hne
+    have hd₁ := Nat.pos_of_dvd_of_pos (Nat.mem_divisors.mp hd).1 hr
+    have hdz := (Nat.le_of_dvd hr (Nat.mem_divisors.mp hd).1).trans hrz
+    have hd₂ : 2 ≤ d := by omega
+    have he : d-2+2=d := by omega
+    have hf : ¬z < d.minFac := not_lt.mpr ((Nat.minFac_le hd₁).trans hdz)
+    simp [chenDivisorInput,hne,hd₂,shiftedChenWeight,he,hf]
+  · exact fun h => (h (Nat.one_mem_divisors.mpr hr.ne')).elim
+
+-- At the principal frequency CRT compatibility determines the exact local density.
+private theorem divisors_compatible (d r : ℕ) (hd : 0 < d) (hr : 0 < r) :
+    (∃ i ∈ Finset.range (d.lcm r), d ∣ i ∧ r ∣ i+2) ↔ d.gcd r ∣ 2 := by
+  constructor
+  · rintro ⟨i,_,hi,hj⟩
+    exact (Nat.dvd_add_right ((Nat.gcd_dvd_left d r).trans hi)).mp ((Nat.gcd_dvd_right d r).trans hj)
+  · intro h
+    have hd' := Nat.gcd_dvd_left d r
+    have hr' := Nat.gcd_dvd_right d r
+    have he : 0 ≡ (2*r-2) [MOD d.gcd r] := by
+      apply Nat.ModEq.symm
+      apply Nat.modEq_zero_iff_dvd.mpr
+      exact Nat.dvd_sub (hr'.trans (dvd_mul_left r 2)) h
+    obtain ⟨k,hkd,hkr⟩ := Nat.chineseRemainder' he
+    let i := Nat.mod k (d.lcm r)
+    have hi : i ≡ k [MOD d.lcm r] := Nat.mod_modEq _ _
+    have hk : d ∣ i := Nat.modEq_zero_iff_dvd.mp ((hi.of_dvd (Nat.dvd_lcm_left d r)).trans hkd)
+    have hj : i+2 ≡ 2*r [MOD r] := by
+      have h₁ := ((hi.of_dvd (Nat.dvd_lcm_right d r)).trans hkr).add_right 2
+      simpa only [Nat.sub_add_cancel (show 2 ≤ 2*r by omega)] using h₁
+    refine ⟨i,Finset.mem_range.mpr (Nat.mod_lt _ (Nat.lcm_pos hd hr)),hk,?_⟩
+    exact Nat.modEq_zero_iff_dvd.mp (hj.trans (Nat.modEq_zero_iff_dvd.mpr (dvd_mul_left r 2)))
+
+private theorem principal_cell (d r : ℕ) (hd : 0 < d) (hr : 0 < r) :
+    cellMean d r 1 1 = if d.gcd r ∣ 2 then (((d.lcm r:ℕ):ℂ))⁻¹ else 0 := by
+  let S := (Finset.range (d.lcm r)).filter (fun i => d ∣ i ∧ r ∣ i+2)
+  have hc : S.card ≤ 1 := by simpa only [S,Nat.zero_add] using divisor_block_one 0 d r (d.lcm r) le_rfl
+  have he : S.Nonempty ↔ d.gcd r ∣ 2 := by
+    simpa only [S,Finset.filter_nonempty_iff] using divisors_compatible d r hd hr
+  simp only [cellMean,one_dvd,↓reduceIte,divisorPhase,one_pow,Finset.sum_boole]
+  change (S.card:ℂ)/(d.lcm r:ℕ) = _
+  by_cases h : d.gcd r ∣ 2
+  · have hs := Finset.card_pos.mpr (he.mpr h)
+    simp [h,show S.card=1 by omega,one_div]
+  · have hs := Finset.not_nonempty_iff_eq_empty.mp (fun hh => h (he.mp hh))
+    simp [h,hs]
+
+theorem chen_principal_coefficient (D R N z y : ℕ) (hR : R ≤ z) :
+    chenBankMean D R 1 N z y 1 = ∑ d ∈ Finset.Icc 1 D, ∑ r ∈ Finset.Icc 1 R,
+      (lambdaDiv D d:ℂ)*(ArithmeticFunction.moebius r:ℂ)*
+      (if d.gcd r ∣ 2 then (((d.lcm r:ℕ):ℂ))⁻¹ else 0) := by
+  unfold chenBankMean bankMean
+  apply Finset.sum_congr rfl
+  intro d hd
+  apply Finset.sum_congr rfl
+  intro r hr
+  dsimp only
+  rw [principal_cell d r (Finset.mem_Icc.mp hd).1 (Finset.mem_Icc.mp hr).1,
+    chen_shift_small N z y r (Finset.mem_Icc.mp hr).1 ((Finset.mem_Icc.mp hr).2.trans hR)]
+  norm_cast
 
 end Conjectures.Goldbach.ChenWindow
